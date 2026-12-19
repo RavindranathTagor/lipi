@@ -121,8 +121,15 @@ function nearbyCaption(blocks, i, used) {
 export async function latex(blocks) {
   const zip = new JSZip();
   const title = blocks.filter(b => b.role === "title").map(b => tex(b.text)).join(" ");
-  const people = blocks.filter(b => ["author", "affiliation"].includes(b.role));
+  const people = blocks.filter(b => ["author", "affiliation", "byline"].includes(b.role));
   const byline = people.map(b => {
+    if (b.role === "byline") {
+      const width = (.96 / b.cells[0].length).toFixed(3);
+      const groups = b.cells[0].map((name, i) => "\\parbox[t]{" + width +
+        "\\textwidth}{\\centering " + tex(name) + "\\\\{\\footnotesize\\itshape " +
+        b.cells.slice(1).map(row => tex(row[i])).join("\\\\") + "}}");
+      return "\\IEEEauthorblockN{" + groups.join("") + "}";
+    }
     const cmd = b.role === "author" ? "\\IEEEauthorblockN" : "\\IEEEauthorblockA";
     return cmd + "{\\parbox[t]{.96\\textwidth}{\\centering " + tex(b.text) + "}}";
   });
@@ -147,8 +154,15 @@ export async function latex(blocks) {
   let figure = 0;
   for (const [i, b] of blocks.entries()) {
     const { role, text } = b;
-    if (consumed.has(i) || ["title", "author", "affiliation"].includes(role)) continue;
-    if (role === "heading" || role === "subheading") {
+    if (consumed.has(i) || ["title", "author", "affiliation", "byline"].includes(role)) continue;
+    if (role === "source") {
+      lines.push("{\\footnotesize\\noindent " + tex(text) + "\\par}");
+    } else if (role === "emblem") {
+      const { data, type } = imageData(b);
+      const path = "figures/source-" + i + "." + type;
+      zip.file(path, data);
+      lines.push("\\includegraphics[width=12mm,height=6mm,keepaspectratio]{" + path + "}");
+    } else if (role === "heading" || role === "subheading") {
       const cmd = role === "heading" ? "\\section" : "\\subsection";
       const label = text.replace(/^[A-Z]+\.\s+/, "");
       lines.push(cmd + (unnumbered.test(label) ? "*" : "") + "{" + tex(label) + "}");

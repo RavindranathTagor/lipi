@@ -6,11 +6,12 @@ const root = $("pages"), view = $("viewport"), style = $("style");
 const styles = {
   paragraph:"Body text", heading:"Heading", subheading:"Subheading", title:"Title",
   author:"Author", affiliation:"Affiliation", abstract:"Abstract", keywords:"Keywords",
-  caption:"Caption", equation:"Equation", reference:"Reference", table:"Table cell"
+  caption:"Caption", equation:"Equation", reference:"Reference", table:"Table cell",
+  byline:"Author details", source:"Source note"
 };
 for (const [key, value] of Object.entries(styles)) {
   const option = new Option(value, key);
-  option.disabled = key === "table";
+  option.disabled = ["table","byline","source"].includes(key);
   style.add(option);
 }
 
@@ -43,7 +44,7 @@ function showStyle(p) {
   style.value = role;
   style.disabled = !!p.cell;
   // A title or author is a full-width field, always preceding the columns.
-  const inFront = blocks.slice(0,p.i).every(b => ["title","author","affiliation"].includes(b.role));
+  const inFront = blocks.slice(0,p.i).every(b => ["title","author","affiliation","byline"].includes(b.role));
   for (const type of ["title","author","affiliation"]) {
     style.querySelector('[value="' + type + '"]').disabled = !inFront;
   }

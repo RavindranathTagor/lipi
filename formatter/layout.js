@@ -6,7 +6,7 @@ const create = (tag, cls) => {
   el.className = cls;
   return el;
 };
-const front = new Set(["title", "author", "affiliation"]);
+const front = new Set(["title", "author", "affiliation", "byline", "source", "emblem"]);
 const fields = (el, text, index, start = 0) => {
   el.dataset.index = index;
   el.dataset.start = start;
@@ -91,16 +91,30 @@ export function paginate(root, blocks) {
   blocks.forEach((block,index) => {
     const { role, text } = block;
     if (front.has(role) && count === 1 && !column.childElementCount && columns.childElementCount === 1) {
-      const el = fields(create("div", role), text, index);
+      let el;
+      if (role === "byline") {
+        el = create("table",role);
+        for (const [r,values] of block.cells.entries()) {
+          const tr = el.insertRow();
+          values.forEach((s,c) => { fields(tr.insertCell(),s,index).dataset.cell = r + "-" + c; });
+        }
+      } else if (role === "emblem") {
+        el = create("img",role);
+        el.src = block.src;
+        el.alt = "Publisher mark";
+        el.draggable = false;
+      } else {
+        el = fields(create("div", role), text, index);
+      }
       head.append(el);
       if (columns.offsetHeight > 110) return;
       el.remove();
     }
-    if (role === "table" && block.cells?.length) {
+    if (block.cells?.length) {
       table(block, index);
       return;
     }
-    if (role === "figure" && block.src) {
+    if (block.src) {
       const wrap = create("div","figure");
       wrap.contentEditable = "false";
       const image = create("img","");

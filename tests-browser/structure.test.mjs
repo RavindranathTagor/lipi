@@ -3,9 +3,27 @@ import assert from "node:assert/strict";
 import JSZip from "jszip";
 import { readManuscript } from "../formatter/import.js";
 import { classify, clean, roleOf } from "../formatter/readers/structure.js";
+import { arrangeFront } from "../formatter/readers/front.js";
 
 const row = (text, style = {}) => ({ text, ...style });
 const roles = rows => classify(rows).map(b => b.role);
+
+test("credits stay attached without forcing a title and author grid into the first column", () => {
+  const source = row("Journal of Materials", {role:"paragraph"});
+  const badge = row("", {role:"figure",width:90,height:72,src:"data:image/png;base64,AAAA"});
+  const title = row("Tracking Material Properties", {role:"title"});
+  const grid = row("", {role:"table", cells:[["A. West","H. Lee"],["a@one.edu","h@two.edu"]]});
+  const data = row("", {role:"table",cells:[["Sample","Temperature"],["A","23"]]});
+  const input = [source,badge,title,grid,data];
+  const output = arrangeFront(input);
+  assert.deepEqual(output.map(b => b.role),["title","byline","source","emblem","table"]);
+  assert.deepEqual(output[1].cells, grid.cells);
+  assert.equal(output[2].text,source.text);
+  assert.equal(output[3].src,badge.src);
+  assert.equal(input[3].role,"table");
+  assert.equal(arrangeFront([title,data])[1].role,"table");
+  assert.equal(arrangeFront([title,row("Abstract", {role:"abstract"}),grid])[2].role,"table");
+});
 
 test("front matter follows the manuscript title and retains separately labelled summaries", () => {
   const input = [

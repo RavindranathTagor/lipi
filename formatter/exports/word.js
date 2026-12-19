@@ -1,5 +1,5 @@
 import {
-  AlignmentType, Document, ImageRun, Math as OfficeMath, MathRun, Packer,
+  AlignmentType, BorderStyle, Document, ImageRun, Math as OfficeMath, MathRun, Packer,
   MathFraction, MathRadical, MathSubScript, MathSuperScript, MathSubSuperScript,
   Paragraph, SectionType, Tab, TabStopType, Table, TableCell, TableLayoutType,
   TableRow, TextRun, WidthType,
@@ -18,6 +18,7 @@ const styles = {
   title: { alignment: center, spacing: { after: 120 }, keepNext: true },
   author: { alignment: center, spacing: { before: 220, after: 40 }, keepNext: true },
   affiliation: { alignment: center, spacing: { after: 40 } },
+  source: { alignment: center, spacing: { before: 60, after: 40 } },
   abstract: { alignment: both, indent: { firstLine: 272 }, spacing: { after: 200 } },
   keywords: { alignment: both, indent: { firstLine: 274 }, spacing: { after: 120 } },
   heading: { alignment: center, outlineLevel: 0, keepNext: true, spacing: { before: 160, after: 80 } },
@@ -49,7 +50,7 @@ function mathPart(part) {
 }
 
 function paragraph({ role, text }) {
-  const sizes = { title: 48, author: 22, abstract: 18, keywords: 18, caption: 16, reference: 16 };
+  const sizes = { title: 48, author: 22, abstract: 18, keywords: 18, caption: 16, reference: 16, source: 16 };
   const options = { ...styles[role] || body, widowControl: true };
   let children;
   if (role === "abstract" || role === "keywords") {
@@ -88,14 +89,18 @@ function paragraph({ role, text }) {
   return new Paragraph({ ...options, children });
 }
 
-function table(cells) {
+function table(cells, byline = false) {
   const count = Math.max(...cells.map(row => row.length));
   if (count > 63) throw Error("Split the table into groups of at most 63 columns for Word.");
+  const total = byline ? 11906 - 2 * 907 : COLUMN;
   const widths = Array.from({ length: count }, (_, i) =>
-    Math.round((i + 1) * COLUMN / count) - Math.round(i * COLUMN / count));
+    Math.round((i + 1) * total / count) - Math.round(i * total / count));
   const dxa = size => ({ size, type: WidthType.DXA });
   return new Table({
-    width: dxa(COLUMN), columnWidths: widths, layout: TableLayoutType.FIXED,
+    width: dxa(total), columnWidths: widths, layout: TableLayoutType.FIXED,
+    ...(byline ? { borders: Object.fromEntries(
+      ["left","right","bottom","top","insideHorizontal","insideVertical"].map(edge =>
+        [edge,{ style:BorderStyle.NONE,size:0,color:"auto" }])) } : {}),
     margins: { top: 40, bottom: 40, left: 48, right: 48 },
     rows: cells.map((row, i) => new TableRow({
       tableHeader: i === 0,
@@ -103,7 +108,8 @@ function table(cells) {
         width: dxa(width),
         children: [new Paragraph({
           alignment: center, spacing: { before: 0, after: 0, line: 240 },
-          children: runs(row[col], 16, { bold: i === 0 }),
+          children: byline ? runs(row[col],i === 0 ? 22 : 18,{ italics:i > 0 }) :
+            runs(row[col], 16, { bold: i === 0 }),
         })],
       })),
     })),
@@ -113,7 +119,7 @@ function table(cells) {
 function figure(block, caption) {
   const { data, type } = imageData(block);
   const ratio = block.width > 0 && block.height > 0 ? block.width / block.height : 1;
-  const width = Math.max(1, Math.floor(Math.min(322, 344 * ratio)));
+  const width = Math.max(1, Math.floor(block.role === "emblem" ? Math.min(46,23*ratio) : Math.min(322, 344 * ratio)));
   return new Paragraph({
     alignment: center, spacing: { before: 120, after: 80 }, keepNext: !!caption,
     children: [new ImageRun({
@@ -141,12 +147,16 @@ function section(children, columns) {
 export function word(blocks) {
   const front = [], content = [];
   for (const [i, block] of blocks.entries()) {
-    if (block.role === "figure" && block.src) {
+    if (block.role === "emblem" && block.src) {
+      front.push(figure(block,"Publisher mark"));
+    } else if (block.role === "byline") {
+      front.push(table(block.cells,true));
+    } else if (block.role === "figure" && block.src) {
       const next = blocks[i + 1];
       content.push(figure(block, next?.role === "caption" ? next.text : ""));
     } else if (block.role === "table" && block.cells?.some(row => row.length)) {
       content.push(table(block.cells));
-    } else if (["title", "author", "affiliation"].includes(block.role)) {
+    } else if (["title", "author", "affiliation", "source"].includes(block.role)) {
       front.push(paragraph(block));
     } else {
       content.push(paragraph(block));

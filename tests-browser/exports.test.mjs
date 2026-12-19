@@ -5,6 +5,27 @@ import { labelBlocks, makeDocx, makeLatex } from "../formatter/export.js";
 
 const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const block = (role, text = "", data = {}) => ({ role, text, ...data });
+test("author grids and publisher emblems remain separate from numbered research data", async () => {
+  const blocks = [
+    block("title","A Short Paper"),
+    block("byline","",{cells:[["A. Rose","E. Finch"],["a@one.edu","e@two.edu"]]}),
+    block("emblem","",{src:pixel,width:1,height:1}),
+    block("source","Journal credit"),
+    block("paragraph","Body text")
+  ];
+  const doc = await JSZip.loadAsync(await (await makeDocx(blocks)).arrayBuffer());
+  const word = await doc.file("word/document.xml").async("string");
+  const zip = await JSZip.loadAsync(await (await makeLatex(blocks)).arrayBuffer());
+  const tex = await zip.file("main.tex").async("string");
+  for (const text of [word,tex]) {
+    assert.match(text,/a@one\.edu/);
+    assert.match(text,/E\. Finch/);
+    assert.match(text,/Journal credit/);
+  }
+  assert.match(word, /w:val="none"/);
+  assert.match(tex, /source-2\.png/);
+  assert.doesNotMatch(tex,/\\begin\{(table|figure)\}/);
+});
 const paper = [
   block("title", "Samples & Models"),
   block("author", "A. Researcher"),
