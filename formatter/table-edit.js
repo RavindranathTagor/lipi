@@ -59,6 +59,7 @@ export function editTable(block, row, col, action) {
   if (rows * cols > 40_000) throw Error("This table is too large. Split it into smaller tables.");
 
   const cells = blankGrid(rows, cols);
+  const boldCells = block.boldCells && Array.from({length:rows},()=>Array(cols).fill(false));
   const merges = [], inlineMath = [];
   // Move visible cell origins once, even if a span has many continuation
   // cells. This also normalizes uneven PDF rows before placing the caret.
@@ -70,11 +71,14 @@ export function editTable(block, row, col, action) {
       else [c, colSpan] = move(c, colSpan, at, removing);
       if (!rowSpan || !colSpan) continue;
       cells[r][c] = cell.text;
+      if (boldCells) boldCells[r][c] = !!block.boldCells[cell.row]?.[cell.col];
       if (rowSpan > 1 || colSpan > 1) merges.push({ row: r, col: c, rowSpan, colSpan });
       for (const span of cell.inlineMath || []) inlineMath.push({ ...span, row: r, col: c });
     }
   }
   const next = { ...block, cells };
+  if (boldCells) next.boldCells = boldCells;
+  if (!vertical) delete next.columnWeights;
   if (merges.length) next.merges = merges;
   else delete next.merges;
   if (inlineMath.length) next.inlineMath = inlineMath;

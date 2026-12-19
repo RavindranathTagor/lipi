@@ -1,3 +1,23 @@
+export function tableFontPt(block) {
+  return block.columnWeights?.reduce((sum,width)=>sum+width,0) > 28 ? 7 : 8;
+}
+
+// Round cumulative widths so the columns fill the exact available width.
+export function tableWidths(block, total) {
+  const count = Math.max(...block.cells.map(row=>row.length));
+  const raw = block.columnWeights;
+  const weights = raw?.length===count && raw.every(w=>Number.isFinite(w) && w>0)
+    ? raw : Array(count).fill(1);
+  const sum = weights.reduce((a,b)=>a+b,0);
+  let used = 0, edge = 0;
+  return weights.map(w=>{
+    used += w;
+    const start = edge;
+    edge = Math.round(total*used/sum);
+    return edge-start;
+  });
+}
+
 // Keep cell addresses stable for edits, including genuine empty cells. Each
 // covered row still needs a continuation cell in Word and LaTeX, but not HTML.
 export function tableGrid({ cells, merges = [], inlineMath = [] }) {

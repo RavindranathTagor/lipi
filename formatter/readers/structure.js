@@ -134,7 +134,9 @@ export function classify(rows) {
       ...(row.captionAbove ? {captionAbove:true} : {}),
       ...(['equationImage','tableImage'].includes(role) ? {page:row.page} : {}),
       ...(row.ptWidth ? {ptWidth:row.ptWidth} : {}),
-      ...(cells ? {cells} : {}), ...(src ? {src, width, height} : {})})
+      ...(cells ? {cells} : {}),
+      ...(cells && row.columnWeights ? {columnWeights:row.columnWeights,boldCells:row.boldCells} : {}),
+      ...(src ? {src, width, height} : {})})
   }
   // A single source number can cover several aligned display paragraphs.
   // Preserve untitled members when the manuscript already has explicit tags.

@@ -1,4 +1,4 @@
-import { tableGrid, rowGroups } from "./table-grid.js";
+import { tableGrid, rowGroups, tableWidths, tableFontPt } from "./table-grid.js";
 import { typeset, fitExpression, inlineFormula } from "./typeset.js";
 import { imageWidthMm, imageAspectRatio } from "./image-size.js";
 
@@ -282,6 +282,7 @@ export function paginate(root, blocks) {
         if (continuation) continue;
         const td = fields(tr.insertCell(), text, index);
         td.dataset.cell = row + "-" + col;
+        if (blocks[index].boldCells?.[row]?.[col]) td.style.fontWeight = "bold";
         if (text && (inlineMath || blocks[index].cellPictures && /[\ue000-\uf8ff]/.test(text)))
           setText(td,text,{inlineMath,inlinePictures:blocks[index].cellPictures});
         td.rowSpan = rowSpan;
@@ -295,6 +296,13 @@ export function paginate(root, blocks) {
     const dense = block.cells.some(row=>row.length >= 7);
     const startTable = () => {
       const table = create("table", dense ? "data dense" : "data");
+        if (block.columnWeights) {
+          table.classList.add("measured");
+          table.style.fontSize = tableFontPt(block)+"pt";
+          const cols = table.appendChild(document.createElement("colgroup"));
+          for (const width of tableWidths(block,10000))
+            cols.appendChild(document.createElement("col")).style.width = width/100+"%";
+        }
       body = table.createTBody();
       column.append(table);
     };

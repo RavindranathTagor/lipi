@@ -3,10 +3,56 @@ import {test} from 'node:test'
 import {removeFurniture} from '../formatter/readers/pdf-furniture.js'
 import {classify} from '../formatter/readers/structure.js'
 import {labelBlocks} from '../formatter/export.js'
-import {applyScientific, checkedExpression, anchoredGrid, scientificExcerpts} from '../formatter/recovery.js'
+import {applyScientific, checkedExpression, anchoredGrid, scientificExcerpts, recoverBlocks} from '../formatter/recovery.js'
+import {joinGlyphRow} from '../formatter/readers/pdf-glyphs.js'
+import {tableWidths} from '../formatter/table-grid.js'
+import {editTable} from '../formatter/table-edit.js'
+import {measurementStyle} from '../formatter/readers/pdf-tables.js'
 import {classifier,validRecovery} from '../scripts/nvidia.mjs'
 
 const run = (text,x,y,right=x+30) => ({text,x,y,right,size:10})
+
+test('a larger font across the gutter cannot turn an entire measurement into a script',()=>{
+  const glyph=(raw,x,y,size,width)=>({raw,x,y,size,right:x+width})
+  const row=joinGlyphRow([glyph('Group',10,100,8,21),glyph('1.25',67,100,8,17),
+    glyph('n',156,103,14,7),glyph('2',163,99,8,4),glyph('x',209,103,14,7),glyph('i',216,107,8,3)])
+  assert.deepEqual(row.map(c=>c.text),['Group','1.25','n^(2)','x_(i)'])
+})
+
+test('classification keeps measured widths and highlighted results on complete PDF tables',()=>{
+  const rows = [['Region','N','Mean'],['Example','32','1.5'],['Other','16','2.7']]
+  const lines=rows.map((r,i)=>r.map((text,j)=>({...run(text,j*80,i*15,j*80+(j ? 20 : 60)),emphasis:i===2&&j===2})))
+  const style=measurementStyle(lines)
+  const [,block]=classify([{role:'title',text:'Measurements'},{role:'table',text:'',cells:rows,...style}])
+  assert.equal(block.boldCells[2][2],true)
+  const widths=tableWidths(block,4866)
+  assert.ok(widths[0]>widths[1])
+  assert.equal(widths.reduce((a,b)=>a+b),4866)
+})
+
+test('independent PDF guides verify sparse data, preserve emphasis and reject ambiguous blanks',()=>{
+  const sourceLines = [
+    ['Material','Mass','Density','Volume'],
+    ['Sample A','2','','4'], ['Sample B','3','2','5'],
+    ['Sample C','4','','6'], ['Sample D','5','4','7']
+  ].flatMap((values,i)=>values.flatMap((v,j)=>v ? [{...run(v,20+j*60,20+i*12),emphasis:i===2&&j===1}] : []))
+  const original={id:'t',role:'tableImage',sourceLines}
+  const [t]=recoverBlocks([original])
+  assert.equal(t.role,'table')
+  assert.deepEqual(t.cells[1],['Sample A','2','','4'])
+  assert.deepEqual(t.boldCells[2],[false,true,false,false])
+  assert.equal(tableWidths(t,4866).reduce((a,b)=>a+b),4866)
+  const inserted=editTable(t,0,0,'rowBelow').block
+  assert.equal(inserted.boldCells[3][1],true)
+  assert.equal(inserted.boldCells[1][1],false)
+  const shifted=editTable(t,1,0,'colLeft').block
+  assert.equal(shifted.boldCells[2][2],true)
+  assert.equal(shifted.columnWeights,undefined)
+  for (const mutation of [{x:93,right:123},{right:155},{text:'25 18'},{vertical:true},{text:'m^(2)'}]) {
+    const changed = {...original,sourceLines:sourceLines.map((c,i)=>i===5?{...c,...mutation}:c)}
+    assert.equal(recoverBlocks([changed])[0],changed)
+  }
+})
 test('journal banners, permission footers and page numbers are excluded, but citations and numbers in the body survive', () => {
   const items = [
     run('258',34,41),run('IEEE Transactions on Imaging, Vol. 63, No. 3, August 2017',160,41,560),

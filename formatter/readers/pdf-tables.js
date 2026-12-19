@@ -22,6 +22,21 @@ function baselines(lines) {
   return rows.map(row => row.sort((a,b) => a.x-b.x))
 }
 
+// Reuse the measured label/value widths. Equal columns can break a number
+// or heading in half while leaving most of the neighbouring column empty.
+export function measurementStyle(rows) {
+  const n = rows[0]?.length
+  if (!n || n > 12 || rows.length > 90 || rows.some((r,i) =>
+    r.length !== n || (i && r.slice(1).filter(c=>c && number.test(c.text)).length < 2))) return
+  const columnWeights = rows[0].map((_,j)=>Math.max(2.1,...rows.map(row=>{
+    const c = row[j]
+    return c ? (c.right-c.x)/c.size : 0
+  })) + .5)
+  // One A4 conference column fits about 34 em at seven points.
+  if (!(columnWeights.reduce((sum,w)=>sum+w,0) <= 34)) return
+  return {columnWeights, boldCells:rows.map(row=>row.map(c=>!!c?.emphasis))}
+}
+
 // Only commit to cells when the SAME column guides work for every row.
 // A sparse header, a merged cell or a stacked exponent needs the source.
 function grid(rows) {
@@ -64,7 +79,8 @@ function region(box, members, viewport) {
   return {
     x:Math.max(0,box.x-2), right:Math.min(viewport.width,box.right+2),
     top:Math.max(0,box.top-1.5), bottom:Math.min(viewport.height,box.bottom+1.5),
-    role:cells ? 'table' : 'tableImage', cells, members
+    role:cells ? 'table' : 'tableImage', cells, members,
+    ...(cells && measurementStyle(rows))
   }
 }
 

@@ -80,6 +80,8 @@
 .page table { border-collapse:collapse; width:100%; font:8pt/1.2 "Times New Roman",Times,serif; table-layout:fixed; text-align:left; }
 .page td { padding:2pt; border:.5pt solid var(--print-ink); vertical-align:top; }
 .page table.dense td { padding:1.5pt; }
+.page table.measured { text-align:center; }
+.page table.measured td { padding:1pt .5pt; }
 .page tr:first-child { font-weight:bold; }
 .page table.byline { margin:0 auto 8pt; font:italic 9pt/11pt "Times New Roman",Times,serif; text-align:center; }
 .page table.byline tr:first-child { font:normal 11pt/14pt "Times New Roman",Times,serif; }

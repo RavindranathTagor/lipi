@@ -1,6 +1,7 @@
 import {GlobalWorkerOptions, getDocument, OPS, Util} from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import {clean, InputError, roleOf} from './structure.js'
+import {InputError, roleOf} from './structure.js'
+import {joinGlyphRow} from './pdf-glyphs.js'
 import {removeFurniture} from './pdf-furniture.js'
 import {tableRegions} from './pdf-tables.js'
 import {displayRegions, separateDisplays} from './pdf-displays.js'
@@ -35,7 +36,8 @@ function glyphLines(content, viewport) {
     if (!(size > 0) || x > viewport.width + 2 || y < 0 || y > viewport.height + 2) continue
     const font = content.styles[item.fontName]?.fontFamily || ''
     const vertical = Math.abs(c) > Math.abs(d)
-    runs.push({x, y, right:x + (vertical ? size : item.width), size, raw:item.str, vertical, bold:/bold|black/i.test(font)})
+    runs.push({x, y, right:x + (vertical ? size : item.width), size, raw:item.str, vertical,
+      fontId:item.fontName, bold:/bold|black/i.test(font)})
   }
   runs.sort(lineOrder)
   const rows = []
@@ -54,31 +56,7 @@ function glyphLines(content, viewport) {
       if (run.size > last.size) { last.y = run.y; last.size = run.size }
     }
   }
-  const out = []
-  for (const {items,y,size} of rows) {
-    items.sort((a,b) => a.x - b.x)
-    let current
-    for (const part of items) {
-      const gap = part.x - current?.right
-      if (part.size < .8 * size && Math.abs(part.y - y) > .15 * size) {
-        part.raw = (part.y < y ? '^(' : '_(') + part.raw + ')'
-      }
-      if (!current || gap > Math.max(6, Math.max(current.size, part.size) * .97)) {
-        current = {...part, text:part.raw}
-        out.push(current)
-      } else {
-        if (gap > part.size * .11) current.text += ' '
-        current.text += part.raw
-        current.right = Math.max(current.right,part.right)
-        if (part.size > current.size) {
-          current.size = part.size
-          current.y = part.y
-        }
-      }
-    }
-  }
-  for (const line of out) line.text = clean(line.text)
-  return out.filter(line => line.text)
+  return rows.flatMap(row=>joinGlyphRow(row.items))
 }
 
 function gutter(lines,width) {
@@ -231,7 +209,8 @@ async function addObjects(page, lines, viewport, {figures,vectors}, budget) {
       const src = crop.toDataURL('image/png')
       budget.images += src.length
       if (budget.images > 48_000_000) throw tooLarge()
-      const sourceLines = members?.map(({text,x,y,right,size})=>({text,x,y,right,size}))
+      const sourceLines = members?.map(({text,x,y,right,size,vertical,emphasis})=>
+        ({text,x,y,right,size,vertical,emphasis}))
       result.push({...r, src, role:r.role || 'figure', text:'', width:crop.width, height:crop.height,
         y:r.top, size:0, ...(sourceLines ? {sourceLines} : {})})
     }
@@ -352,6 +331,13 @@ export async function extract(bytes, progress) {
         chars += lines.reduce((total,l) => total + l.text.length, 0)
         if (chars > 1_200_000) throw tooLarge()
         const ops = await page.getOperatorList()
+        // Only the loaded PDF fonts carry the real weights. Avoid using
+        // these as section-heading evidence outside of table cells.
+        for (const line of lines) {
+          const font = line.fontId && page.commonObjs.has(line.fontId) && page.commonObjs.get(line.fontId)
+          line.emphasis = line.bold || /bold|black|NimbusRomNo9L-Medi/i.test(font?.name || '')
+          delete line.fontId
+        }
         if (!lines.length && ops.fnArray.some(op => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op))) throw scanned()
         const items = await addObjects(page,lines,viewport,drawings(ops,viewport,lines),budget)
         rawPages.push({items, width:viewport.width, height:viewport.height, page:i})

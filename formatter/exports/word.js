@@ -8,7 +8,7 @@ import {
 import { equationTag, imageData } from "../export.js";
 import { hasCustomWidth, imageAspectRatio, imageWidthMm } from "../image-size.js";
 import { displayParts, inlineParts } from "./math.js";
-import { tableGrid } from "../table-grid.js";
+import { tableGrid, tableWidths, tableFontPt } from "../table-grid.js";
 
 // Measurements in twips and half points, from the reference A4 conference
 // document used by the desktop engine. Build an empty package for each paper.
@@ -164,15 +164,16 @@ function table(block, byline = false) {
   const count = Math.max(...cells.map(row => row.length));
   if (count > 63) throw Error("Split the table into groups of at most 63 columns for Word.");
   const total = byline ? 11906 - 2 * 907 : COLUMN;
-  const widths = Array.from({ length: count }, (_, i) =>
-    Math.round((i + 1) * total / count) - Math.round(i * total / count));
+  const widths = tableWidths(block,total);
+  const size = tableFontPt(block)*2;
   const dxa = size => ({ size, type: WidthType.DXA });
   return new Table({
     width: dxa(total), columnWidths: widths, layout: TableLayoutType.FIXED,
     ...(byline ? { borders: Object.fromEntries(
       ["left","right","bottom","top","insideHorizontal","insideVertical"].map(edge =>
         [edge,{ style:BorderStyle.NONE,size:0,color:"auto" }])) } : {}),
-    margins: !byline && count >= 7 ? { top: 30, bottom: 30, left: 30, right: 30 } :
+    margins: block.columnWeights ? {top:20,bottom:20,left:10,right:10} :
+      !byline && count >= 7 ? { top: 30, bottom: 30, left: 30, right: 30 } :
       { top: 40, bottom: 40, left: 48, right: 48 },
     rows: tableGrid(block).map((row, i) => new TableRow({
       tableHeader: i === 0 && !row.some(c => c.rowSpan > 1),
@@ -185,7 +186,8 @@ function table(block, byline = false) {
           children: byline ? runs(text,i === 0 ? 22 : 18,{ italics:i > 0 }) :
             block.cellPictures && /[\ue000-\uf8ff]/.test(text) ?
             pictureRuns(text,block.cellPictures,inlineMath,16,{bold:i===0}) :
-            textRuns(text, inlineMath, 16, { bold: i === 0 }),
+            textRuns(text, inlineMath, size,
+              { bold: i === 0 || !!block.boldCells?.[i]?.[col] }),
         })],
       })),
     })),

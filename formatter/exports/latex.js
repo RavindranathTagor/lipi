@@ -169,7 +169,7 @@ function table(block, title) {
       const fields = row.map(entry => {
         const { row, col, rowSpan, colSpan } = entry;
         const value = richText(entry, wrap * colSpan);
-        let cell = row === 0 ? "\\textbf{" + value + "}" : "{" + value + "}";
+        let cell = row === 0 || block.boldCells?.[row]?.[col] ? "\\textbf{" + value + "}" : "{" + value + "}";
         if (rowSpan > 1) cell = "\\multirow{" + rowSpan + "}{=}{\\raggedright " + cell + "}";
         if (colSpan === 1) return cell;
         // The span includes the internal padding and rules of the columns

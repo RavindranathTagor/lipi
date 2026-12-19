@@ -1,5 +1,6 @@
 import { equationTag } from './export.js'
 import { expressionParts } from './exports/math.js'
+import { measurementStyle } from './readers/pdf-tables.js'
 
 // Recover the PDF's own row boundaries and alignment anchors. A model may
 // propose a missing cell but may never invent, move or silently drop a value.
@@ -50,6 +51,45 @@ export function anchoredGrid(lines, proposed) {
   return cells
 }
 
+// Verify blank locations independently of the single-row alignment check.
+// Build non-overlapping column bands from a complete header and at least
+// two complete measurements. Every other row must fit those same bands.
+function sparseMeasurements(block) {
+  const lines = block.sourceLines
+  const rows = rowsOf(lines)
+  const n = rows[0]?.length
+  if (rows.length < 5 || rows.length > 90 || n < 3 || n > 12 ||
+      rows.some(r=>r.length !== n && r.length !== n-1) ||
+      rows.filter(r=>r.length<n).length < 2 ||
+      lines.some(c=>c.vertical || !(c.right > c.x && c.size > 0) ||
+        /[_^]\(|[\ue000-\uf8ff]|\d\s+[+−-]?\d/u.test(c.text))) return
+  const complete = rows.filter(r=>r.length===n)
+  if (complete.length < 3 || !rows[0].some(c=>/\p{L}/u.test(c.text))) return
+  const bands = rows[0].map((_,i)=>({
+    left:Math.min(...complete.map(r=>r[i].x)),
+    right:Math.max(...complete.map(r=>r[i].right)),
+  }))
+  if (bands.some((b,i)=>i && b.left - bands[i-1].right < 2)) return
+  const grid = []
+  for (const [i,row] of rows.entries()) {
+    const cells = Array(n).fill(null)
+    let prev = -1
+    for (const c of row) {
+      const col = bands.findIndex(b=>c.x>=b.left-1 && c.right<=b.right+1)
+      if (col <= prev) return
+      cells[col] = c
+      prev = col
+    }
+    // Exclude continuation lines, section labels and incomplete headers.
+    if (i && !cells[0]) return
+    grid.push(cells)
+  }
+  const cells = anchoredGrid(lines,grid.map(r=>r.map(c=>c?.text ?? '')))
+  if (!cells) return
+  const style = measurementStyle(grid)
+  if (style) return { id:block.id, role:'table', cells, text:'', ...style }
+}
+
 function equationLine(block) {
   if (block.role === 'equation') return block.text.replace(equationTag,'').trim()
   if (block.role !== 'equationImage' || !block.sourceTag || !block.sourceLines?.length) return null
@@ -83,7 +123,10 @@ export function recoverBlocks(blocks) {
   return blocks.map(block => {
     if (block.role === 'tableImage' && block.sourceLines?.length) {
       const cells = anchoredGrid(block.sourceLines)
-      if (cells) return { id:block.id, role:'table', cells, text:'' }
+      if (cells) return { id:block.id, role:'table', cells, text:'',
+        ...measurementStyle(rowsOf(block.sourceLines)) }
+      const sparse = sparseMeasurements(block)
+      if (sparse) return sparse
     }
     if (block.role === 'equationImage') {
       const value = equationLine(block)
