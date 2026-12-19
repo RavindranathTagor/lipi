@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f6">
+  <meta name="description" content="Format a Word document or a PDF as an IEEE conference paper. Edit directly on A4 pages and export your paper from this browser.">
+  <title>Lipi · IEEE paper formatter</title>
+  <link rel="icon" href="/lipi.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header id="mast">
+    <img class="logo" src="/mark.svg" alt="Lipi" width="67" height="41">
+    <div class="divider"></div>
+    <div class="popup">
+      <button id="tools" aria-expanded="false" aria-controls="toolList">IEEE formatter <i data-icon="down"></i></button>
+      <div id="toolList" class="menu" hidden>
+        <div><strong>IEEE formatter</strong><i data-icon="check"></i></div>
+        <hr>
+        <p>Coming soon</p>
+        <div>Research canvas</div>
+        <div>Literature comparison</div>
+        <div>Research verification</div>
+        <div>College workspaces</div>
+      </div>
+    </div>
+    <button id="help"><i data-icon="help"></i>How it works</button>
+  </header>
+
+  <main id="home">
+    <section class="welcome" aria-labelledby="title">
+      <h1 id="title">Your paper,<br>in <em>IEEE</em> format.</h1>
+      <p class="intro">Turn your draft into a two-column conference paper. Edit right on the page, then download.</p>
+      <div id="drop">
+        <input id="file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+        <button class="primary" id="choose"><i data-icon="upload"></i>Choose file</button>
+        <p>or drop a PDF or DOCX here <span>·</span> 32 MB max</p>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <div class="settings">
+        <div id="aiToggle"></div>
+        <button id="aiHelp" aria-label="About AI formatting" title="About AI formatting"><i data-icon="info"></i></button>
+      </div>
+      <p class="privacy"><i data-icon="lock"></i>Your paper stays in this browser.</p>
+      <button id="mobileSample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
+    </section>
+    <aside class="desk" aria-label="IEEE format example">
+      <div class="art" aria-hidden="true">
+        <div class="paperStack">
+          <div id="example"></div>
+        </div>
+      </div>
+      <button id="sample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
+    </aside>
+  </main>
+
+  <main id="busy" hidden>
+    <div id="loupe" aria-hidden="true"></div>
+    <h1 id="progressTitle" role="status">Preparing your paper</h1>
+    <p id="progressFile"></p>
+    <div class="meter"><progress id="bar" aria-label="Formatting" value="0" max="100"></progress><span id="percent">0%</span></div>
+    <button id="cancel">Cancel</button>
+  </main>
+
+  <main id="workspace" hidden>
+    <header id="toolbar" aria-label="Paper tools">
+      <button id="back" title="Open another paper" aria-label="Open another paper"><i data-icon="back"></i></button>
+      <img src="/mark.svg" alt="Lipi" width="55" height="34">
+      <div class="divider"></div>
+      <div id="filename"></div>
+      <div class="controls">
+        <button id="outlineToggle" aria-label="Paper outline" title="Paper outline" aria-controls="outline" aria-expanded="false"><i data-icon="outline"></i></button>
+        <button id="undo" aria-label="Undo" title="Undo" disabled><i data-icon="undo"></i></button>
+        <button id="redo" aria-label="Redo" title="Redo" disabled><i data-icon="redo"></i></button>
+        <select id="style" aria-label="Text style" title="Text style" disabled></select>
+        <select id="zoom" aria-label="Zoom" title="Zoom">
+          <option value="0">Fit width</option><option value=".75">75%</option><option value="1" selected>100%</option>
+          <option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option>
+        </select>
+      </div>
+      <div class="popup">
+        <button class="primary" id="download" aria-label="Download" aria-expanded="false" aria-controls="downloads"><i data-icon="download"></i><span>Download</span><i data-icon="down"></i></button>
+        <div id="downloads" class="menu" hidden>
+          <button id="word">Word document <span>.docx</span></button>
+          <button id="pdf">Print or save PDF <span>.pdf</span></button>
+          <button id="tex">LaTeX source <span>.zip</span></button>
+        </div>
+      </div>
+    </header>
+    <div id="editor">
+      <nav id="outline" aria-label="Paper outline" hidden></nav>
+      <div id="viewport" tabindex="0" aria-label="Editable IEEE conference paper">
+        <div id="scale"><div id="pages"></div></div>
+      </div>
+    </div>
+    <footer>
+      <span id="pageStatus"></span><span id="editHint" role="status">Click any text to edit</span><span>IEEE Conference · A4</span>
+    </footer>
+  </main>
+
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <form method="dialog"><button aria-label="Close"><i data-icon="close"></i></button></form>
+    <h2 id="aboutTitle">How it works</h2>
+    <section id="guide">
+      <h3>1. Choose your draft</h3>
+      <p>Use a DOCX or a PDF with selectable text, up to 32 MB and 120 PDF pages. For scans, convert the images to text first.</p>
+      <h3>2. Edit on the page</h3>
+      <p>Lipi arranges your text in the IEEE conference layout. Click where you want to type. Use the toolbar to change a heading or undo an edit.</p>
+      <h3>3. Save a copy</h3>
+      <p>Download Word or LaTeX, or choose Save as PDF in the print window. Use A4, 100% scale and no headers or footers. Edits last until you close this tab or start another paper.</p>
+    </section>
+    <section id="aiInfo">
+      <h3>AI formatting</h3>
+      <p>AI helps recognize section headings in your browser. It keeps your wording intact. The first use may download about 40 MB of support files. If AI is off or unavailable, standard formatting still works.</p>
+      <p>Complex layouts, equations and tables may look different after conversion. Your original file is unchanged.</p>
+    </section>
+  </dialog>
+  <dialog id="leave" aria-labelledby="leaveTitle">
+    <h2 id="leaveTitle">Open another paper?</h2>
+    <p>Your edits will be cleared. Download a copy first if you want to keep them.</p>
+    <form method="dialog"><button value="stay">Keep editing</button><button class="primary" value="leave">Open another</button></form>
+  </dialog>
+  <noscript>Enable JavaScript to format your paper in this browser.</noscript>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

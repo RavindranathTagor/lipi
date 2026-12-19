@@ -1,0 +1,33 @@
+{
+  "name": "lipi-formatter",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 3020",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 3021",
+    "test": "node --test tests-browser/exports.test.mjs tests-browser/structure.test.mjs",
+    "predev": "node scripts/prepare-ai.mjs",
+    "prebuild": "node scripts/prepare-ai.mjs",
+    "test:browser": "node tests-browser/workflow.mjs"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.27",
+    "@huggingface/transformers": "4.3.2",
+    "@lucasmarkes/hairline": "0.5.1",
+    "@stylexjs/stylex": "^0.19.0",
+    "docx": "9.5.1",
+    "jszip": "3.10.1",
+    "pdfjs-dist": "4.10.38",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "vite": "^7.3.1"
+  }
+}

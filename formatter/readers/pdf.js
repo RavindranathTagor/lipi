@@ -1,0 +1,343 @@
+import {GlobalWorkerOptions, getDocument, OPS, Util} from 'pdfjs-dist'
+import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import {clean, InputError, roleOf} from './structure.js'
+
+GlobalWorkerOptions.workerSrc = worker
+const tooLarge = () => new InputError('This PDF is too large to process safely. Try a shorter copy.')
+const scanned = () => new InputError('This PDF has image-only pages. Upload a DOCX or a PDF with selectable text.')
+const lineOrder = (a,b) => a.y - b.y || a.x - b.x
+const sized = line => line.right - line.x
+const end = /[.?!:;]["'’”)\]]*$/
+const ref = /^(?:\[\d+\]|\(?\d+[.)])\s+/
+const list = /^(?:[•●▪◦]|\([a-z]\)|[-–])\s+/
+const textSize = lines => {
+  const samples = new Map()
+  for (const line of lines) {
+    const size = Math.round(line.size * 2) / 2
+    samples.set(size, (samples.get(size) || 0) + line.text.length)
+  }
+  return Array.from(samples).sort((a,b) => b[1] - a[1])[0]?.[0] || 10
+}
+
+// Group glyph runs by baseline. A wide horizontal gap remains a break until
+// reading order and tables are resolved, even when two columns share a baseline.
+function glyphLines(content, viewport) {
+  if (content.items.length > 48_000) throw tooLarge()
+  const runs = []
+  for (const item of content.items) {
+    if (!item.str?.trim()) continue
+    const [, , c, d, x, y] = Util.transform(viewport.transform, item.transform)
+    const size = Math.hypot(c, d)
+    if (!(size > 0) || x > viewport.width + 2 || y < 0 || y > viewport.height + 2) continue
+    const font = content.styles[item.fontName]?.fontFamily || ''
+    const vertical = Math.abs(c) > Math.abs(d)
+    runs.push({x, y, right:x + (vertical ? size : item.width), size, raw:item.str, vertical, bold:/bold|black/i.test(font)})
+  }
+  runs.sort(lineOrder)
+  const rows = []
+  for (const run of runs) {
+    const last = rows.at(-1)
+    // An exponent touches its base horizontally. A differently sized heading
+    // in the opposite column can otherwise swallow two nearby lines.
+    const size = Math.max(last?.size || 0,run.size)
+    const script = last && Math.min(last.size,run.size) < size * .8 &&
+      run.y - last.y > size * .26 && last.items.length < 500 &&
+      last.items.some(i=>i.right >= run.x - size * .45 && i.x <= run.right + size * .45)
+    if (!last || run.y - last.y > Math.max(1.4,size * (script ? .49 : .26))) {
+      rows.push({y:run.y,size:run.size,items:[run]})
+    } else {
+      last.items.push(run)
+      if (run.size > last.size) { last.y = run.y; last.size = run.size }
+    }
+  }
+  const out = []
+  for (const {items,y,size} of rows) {
+    items.sort((a,b) => a.x - b.x)
+    let current
+    for (const part of items) {
+      const gap = part.x - current?.right
+      if (part.size < .8 * size && Math.abs(part.y - y) > .15 * size) {
+        part.raw = (part.y < y ? '^(' : '_(') + part.raw + ')'
+      }
+      if (!current || gap > Math.max(6, Math.max(current.size, part.size) * .97)) {
+        current = {...part, text:part.raw}
+        out.push(current)
+      } else {
+        if (gap > part.size * .11) current.text += ' '
+        current.text += part.raw
+        current.right = Math.max(current.right,part.right)
+        if (part.size > current.size) {
+          current.size = part.size
+          current.y = part.y
+        }
+      }
+    }
+  }
+  for (const line of out) line.text = clean(line.text)
+  return out.filter(line => line.text)
+}
+
+function gutter(lines,width) {
+  // Count sustained body passages on both sides, penalizing interrupted text.
+  const wide = lines.filter(l => sized(l) > width * .19 && l.text.length > 16)
+  let best = 0, cut = null
+  for (let i = 36; i <= 64; i++) {
+    const x = width * i / 100
+    let left = 0, right = 0, cross = 0
+    for (const line of wide) {
+      if (line.right < x - 1) left++
+      else if (line.x > x + 1) right++
+      else cross++
+    }
+    const balance = Math.min(left, right)
+    const score = balance - cross * .2 - Math.abs(50 - i) * .05
+    if (score > best && balance >= 3) { best = score; cut = x }
+  }
+  return cut
+}
+
+function bounds(matrix, box, viewport) {
+  const [a,b,r,d] = Util.getAxialAlignedBoundingBox(box, matrix)
+  return {x: Math.max(0,a), top:Math.max(0,b),
+    right:Math.min(viewport.width,r), bottom:Math.min(viewport.height,d)}
+}
+
+function cluster(rects, padding) {
+  const groups = []
+  for (const rect of rects.sort((a,b) => a.top-b.top)) {
+    const item = {...rect, count:1}
+    for (let i=groups.length-1; i>=0; i--) {
+      const g = groups[i]
+      if (g.bottom + padding < item.top || g.right + padding < item.x || item.right + padding < g.x) continue
+      item.x = Math.min(item.x,g.x)
+      item.top = Math.min(item.top,g.top)
+      item.right = Math.max(item.right,g.right)
+      item.bottom = Math.max(item.bottom,g.bottom)
+      item.count += g.count
+      groups.splice(i,1)
+    }
+    groups.push(item)
+  }
+  return groups
+}
+
+// Read placement from the graphics state, then crop from a local page render.
+// This handles clipping, rotation and raster panels without trusting image URLs.
+function drawings(ops, viewport, lines) {
+  const images = [], vectors = [], stack = []
+  let matrix = viewport.transform
+  if (ops.fnArray.length > 400_000) throw tooLarge()
+  for (let i=0; i<ops.fnArray.length; i++) {
+    const args = ops.argsArray[i]
+    switch (ops.fnArray[i]) {
+      case OPS.save: stack.push(matrix); break
+      case OPS.paintFormXObjectBegin:
+        stack.push(matrix)
+        if (args[0]) matrix = Util.transform(matrix,args[0])
+        break
+      case OPS.restore: case OPS.paintFormXObjectEnd:
+        matrix = stack.pop() || viewport.transform
+        break
+      case OPS.transform: matrix = Util.transform(matrix,args); break
+      case OPS.paintImageXObject: case OPS.paintInlineImageXObject: case OPS.paintImageMaskXObject: {
+        const rect = bounds(matrix,[0,0,1,1],viewport)
+        if (sized(rect) > 15 && rect.bottom - rect.top > 12) images.push(rect)
+        if (images.length > 1500) throw tooLarge()
+        break
+      }
+      case OPS.constructPath:
+        if (args[2] && vectors.length < 4000) {
+          const rect = bounds(matrix,args[2],viewport)
+          if (sized(rect) >= 0 && rect.bottom >= rect.top) vectors.push(rect)
+        }
+        break
+    }
+  }
+  const captions = lines.filter(l => /^fig(?:ure)?\.?\s*\d/i.test(l.text) && roleOf(l.text)==='caption')
+  // Dense diagrams may be assembled from hundreds of disconnected paths and
+  // rotated axis labels. Capture the drawing above an isolated bottom caption.
+  if (captions.length === 1 && vectors.length > 100 && lines.filter(l => l.vertical).length > 12) {
+    const bottom = captions[0].y - captions[0].size * 1.1
+    const above = lines.filter(l => l.y < bottom)
+    if (bottom > viewport.height * .28 && !above.some(l => !l.vertical && l.text.length > 75)) {
+      const xs = vectors.filter(v=>v.top < bottom)
+      const x = Math.max(0,Math.min(...xs.map(v=>v.x), ...above.map(l=>l.x))-3)
+      const right = Math.min(viewport.width,Math.max(...xs.map(v=>v.right), ...above.map(l=>l.right))+3)
+      const top = Math.max(0,Math.min(...xs.map(v=>v.top), ...above.map(l=>l.y-l.size))-2)
+      if (right > x+80 && bottom > top+60) return [{x,right,top,bottom}]
+    }
+  }
+  const plots = !captions.length ? [] : cluster(vectors,4).filter(r => r.count >= 4 &&
+    sized(r) > 60 && r.bottom-r.top > 36 && captions.some(c =>
+      c.y > r.bottom && c.y - r.bottom < 60 && c.x < r.right && c.right > r.x))
+  return cluster([...images, ...plots], 3).filter(r =>
+    r.top < viewport.height * .92 && r.bottom > viewport.height * .08 &&
+    sized(r) * (r.bottom-r.top) < viewport.width * viewport.height * .72)
+}
+
+async function addFigures(page, lines, viewport, rects, budget) {
+  if (!rects.length) return lines
+  const scale = Math.min(2.5, 2400 / Math.max(viewport.width, viewport.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(viewport.width * scale)
+  canvas.height = Math.ceil(viewport.height * scale)
+  const crop = document.createElement('canvas')
+  try {
+    await page.render({canvasContext:canvas.getContext('2d'), viewport:page.getViewport({scale})}).promise
+    const result = lines.filter(l => !rects.some(r =>
+      l.x >= r.x - 1 && l.right <= r.right + 1 && l.y > r.top && l.y <= r.bottom))
+    for (const r of rects) {
+      crop.width = Math.max(1, Math.ceil(sized(r)*scale))
+      crop.height = Math.max(1, Math.ceil((r.bottom-r.top)*scale))
+      crop.getContext('2d').drawImage(canvas,-r.x*scale,-r.top*scale)
+      const src = crop.toDataURL('image/png')
+      budget.images += src.length
+      if (budget.images > 48_000_000) throw tooLarge()
+      result.push({...r, src, role: 'figure', text:'', width:crop.width, height:crop.height, y:r.top, size:0})
+    }
+    return result.sort(lineOrder)
+  } finally {
+    crop.width = crop.height = 0
+    canvas.width = canvas.height = 0
+  }
+}
+
+function groupedRows(items) {
+  const rows = []
+  for (const line of items) {
+    const last = rows.at(-1)
+    if (!last || !line.text || !last[0].text || Math.abs(line.y - last[0].y) > .28 * line.size)
+      rows.push([line])
+    else last.push(line)
+  }
+  return rows.map(row => row.sort((a,b) => a.x - b.x))
+}
+
+function aligned(a,b) {
+  if (a.length !== b.length || b[0].y - a[0].y > 2.5 * a[0].size) return false
+  return a.every((v,i) => Math.min(Math.abs(v.x - b[i].x), Math.abs(v.right - b[i].right),
+    Math.abs((v.x + v.right - b[i].x - b[i].right) / 2)) < 6)
+}
+
+function rowContent(lines) {
+  const rows = groupedRows(lines)
+  const out = []
+  for (let i=0; i<rows.length; i++) {
+    const row = rows[i]
+    if (row.length === 1) { out.push(row[0]); continue }
+    const tableNearby = rows.slice(Math.max(0,i-3),i).some(r => /^table\s+/i.test(r[0].text))
+    let j = i+1
+    if (row.length >= 3 || tableNearby) while (j < rows.length && aligned(rows[j-1], rows[j])) j++
+    if (j - i >= 3 || tableNearby && j-i >= 2) {
+      const group = rows.slice(i,j)
+      out.push({...row[0], role:'table', text:'', cells:group.map(r=>r.map(cell=>cell.text))})
+      i = j-1
+    } else {
+      out.push({...row[0], right:row.at(-1).right, text:row.map(s=>s.text).join(' ')})
+    }
+  }
+  return out
+}
+
+function columnBands(lines, cut, firstPage, size) {
+  if (!cut) return [lines]
+  let left=[],right=[],wide=[]
+  const out=[]
+  // Keep the introductory title and author rows together above a two-column
+  // body, even when the final title line happens to end inside one column.
+  const body = firstPage && lines.find(l => l.text && (
+    ['abstract','heading'].includes(roleOf(l.text)) ||
+    l.size < 1.18 * size && l.text.length > 31 && l.x >= cut && l.y > 120))
+  for (const line of lines) {
+    if (body && line.y < body.y - 1.6 * size || line.x < cut - 1 && line.right > cut + 1) {
+      if (left.length || right.length) out.push(left,right)
+      left=[]; right=[]
+      wide.push(line)
+    } else {
+      if (wide.length) { out.push(wide); wide=[] }
+      if (line.right <= cut+1) left.push(line)
+      else right.push(line)
+    }
+  }
+  return [...out,left,right,wide].filter(group=>group.length)
+}
+
+function paragraphs(lines, page, size) {
+  const contents = rowContent(lines)
+  const blocks = []
+  const right = Math.max(...contents.map(s=>s.right))
+  const left = Math.min(...contents.map(s=>s.x))
+  let prev
+  for (const line of contents) {
+    const block = blocks.at(-1)
+    const role = roleOf(line.text,line)
+    const step = prev && line.y - prev.y
+    const indent = prev && line.x - prev.x
+    line.page = page
+    line.center = Math.abs(line.x + line.right - left - right) < line.size * 2
+    const titleLine = page === 1 && line.size > size * 1.3 && line.y < 240
+    const join = block && line.text && block.text && step > .45*line.size && step <= 1.65*line.size &&
+      Math.abs(line.size - prev.size) < line.size * .16 &&
+      !list.test(line.text) && !ref.test(line.text) &&
+      (role === 'paragraph' || titleLine) &&
+      (titleLine || ['paragraph','abstract','keywords','caption','reference'].includes(roleOf(block.text, block))) &&
+      (titleLine || !end.test(prev.text) || prev.right > right - .7*line.size && indent < .65*line.size) &&
+      (titleLine || prev.right > right - 3*line.size || !/[.?!:;]$/.test(prev.text) && line.x >= prev.x && !line.center) &&
+      (!line.center || !prev.center || sized(prev) >= .83*(right-left) || titleLine) &&
+      (titleLine || page !== 1 || line.y > 250 || !line.center && !prev.center || line.size <= size * 1.05)
+    if (join) {
+      block.text += (prev.text.endsWith('-') && /^\p{Ll}/u.test(line.text) ? '' : ' ') + line.text
+    } else blocks.push({...line})
+    prev = line
+  }
+  return blocks
+}
+
+function marginKey(line) {
+  return line.text.toLowerCase().replace(/\d+/g,'#').trim()
+}
+
+export async function extract(bytes, progress) {
+  const loading = getDocument({data:bytes, isEvalSupported:false, enableXfa:false,
+    useSystemFonts:true, maxImageSize:32_000_000, verbosity:0})
+  const pages = [], marginPages = new Map(), budget={images:0}
+  let chars = 0
+  try {
+    const pdf = await loading.promise
+    if (pdf.numPages > 120) throw new InputError('Choose a PDF of up to 120 pages.')
+    for (let i=1; i<=pdf.numPages; i++) {
+      progress(5 + Math.round(85*(i-1)/pdf.numPages), 'Reading page ' + i + ' of ' + pdf.numPages)
+      const page = await pdf.getPage(i)
+      const viewport = page.getViewport({scale:1})
+      try {
+        const content = await page.getTextContent()
+        const lines = glyphLines(content, viewport)
+        if (lines.length > 3200) throw tooLarge()
+        chars += lines.reduce((total,l) => total + l.text.length, 0)
+        if (chars > 1_200_000) throw tooLarge()
+        const ops = await page.getOperatorList()
+        if (!lines.length && ops.fnArray.some(op => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op))) throw scanned()
+        const rects = drawings(ops,viewport,lines)
+        const items = await addFigures(page,lines,viewport,rects,budget)
+        for (const l of items) {
+          if (!l.text || (l.y >= viewport.height * .085 && l.y <= viewport.height * .92)) continue
+          l.edge = true
+          const key = marginKey(l)
+          if (!marginPages.has(key)) marginPages.set(key,new Set())
+          marginPages.get(key).add(i)
+        }
+        pages.push({items, width:viewport.width, page:i})
+      } finally { page.cleanup() }
+    }
+  } finally { await loading.destroy() }
+  const size = textSize(pages.flatMap(p=>p.items))
+  const blocks = []
+  for (const {items,width,page} of pages) {
+    const lines = items.filter(l => !l.edge ||
+      !/^(?:page\s*)?\d+(?:\s*(?:\/|of)\s*\d+)?$/i.test(l.text) &&
+      marginPages.get(marginKey(l)).size < Math.max(2,Math.ceil(pages.length * .35)))
+    const cut = gutter(lines,width)
+    for (const band of columnBands(lines,cut,page === 1,size)) blocks.push(...paragraphs(band,page,size))
+  }
+  return blocks
+}

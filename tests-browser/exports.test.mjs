@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import JSZip from "jszip";
+import { labelBlocks, makeDocx, makeLatex } from "../formatter/export.js";
+
+const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const block = (role, text = "", data = {}) => ({ role, text, ...data });
+const paper = [
+  block("title", "Samples & Models"),
+  block("author", "A. Researcher"),
+  block("affiliation", "Example Institute"),
+  block("abstract", "Abstract: A compact example."),
+  block("keywords", "Index Terms—sampling, methods"),
+  block("heading", "1. Introduction"),
+  block("subheading", "1.1 Data"),
+  block("paragraph", "The updated result is 12%."),
+  block("equation", "x_(i)^(n) = (α)/(β)"),
+  block("equation", "y = √(t)  (5)"),
+  block("equation", "E = mc^2"),
+  block("figure", "", { src: pixel, width: 1, height: 1 }),
+  block("caption", "Fig. 1. Input."),
+  block("heading", "II. Results"),
+  block("subheading", "AI. Models"),
+  block("caption", "TABLE I. Counts"),
+  block("table", "", { cells: [["Trial", "Value"], ["A", "12%"]] }),
+  block("heading", "Acknowledgment"),
+  block("heading", "References"),
+  block("reference", "[7] A. Writer, 2023."),
+  block("reference", "B. Author, 2019."),
+].map((entry, i) => ({ ...entry, id: "b" + i }));
+
+async function unpack(blob) {
+  return JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
+}
+
+test("numbering is stable between the preview and export, including edited text", () => {
+  const labeled = labelBlocks(paper);
+  assert.deepEqual(labelBlocks(labeled), labeled);
+  assert.equal(paper[5].text, "1. Introduction");
+  assert.deepEqual(labeled.map(b => b.id), paper.map(b => b.id));
+  assert.deepEqual(labeled.slice(3, 11).map(b => b.text), [
+    "Abstract—A compact example.", "Keywords—sampling, methods",
+    "I. Introduction", "A. Data", "The updated result is 12%.",
+    "x_(i)^(n) = (α)/(β)  (1)", "y = √(t)  (5)", "E = mc^2  (6)",
+  ]);
+  assert.deepEqual(labeled.slice(13, 15).map(b => b.text), ["II. Results", "A. AI. Models"]);
+  assert.deepEqual(labeled.slice(-4).map(b => b.text), [
+    "Acknowledgment", "References", "[7] A. Writer, 2023.", "[8] B. Author, 2019.",
+  ]);
+  labeled[5].text = "I. Edited title";
+  assert.equal(labelBlocks(labeled)[5].text, "I. Edited title");
+});
+
+test("Word export includes A4 sections, editable equations, a table and a figure", async () => {
+  const blob = await makeDocx(labelBlocks(paper));
+  assert.equal(blob.type, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  const archive = await unpack(blob);
+  const xml = await archive.file("word/document.xml").async("string");
+  assert.match(xml, /Samples &amp; Models/);
+  assert.match(xml, /<w:sz w:val="48"\/>/);
+  assert.match(xml, /<w:pgSz [^>]*w:w="11906"[^>]*w:h="16838"/);
+  assert.match(xml, /<w:cols [^>]*w:num="1"/);
+  assert.match(xml, /<w:cols [^>]*w:space="360"[^>]*w:num="2"/);
+  assert.match(xml, /<w:type w:val="continuous"/);
+  assert.match(xml, /I\. Introduction/);
+  assert.equal(xml.match(/<m:oMath>/g)?.length, 3);
+  for (const tag of ["m:f", "m:sSubSup", "m:sSup", "m:rad", "w:tbl", "w:drawing"])
+    assert.ok(xml.includes("<" + tag + ">"), tag);
+  assert.match(xml, /<w:tbl>.*12%.*<\/w:tbl>/s);
+  assert.equal(archive.file(/^word\/media\/.*\.png$/).length, 1);
+  assert.match(xml, /\[8\] B\. Author/);
+});
+
+test("LaTeX archive uses IEEE conference A4 and contains just the source and its images", async () => {
+  const archive = await unpack(await makeLatex(labelBlocks(paper)));
+  assert.deepEqual(archive.file(/./).map(f => f.name).sort(), ["figures/figure-1.png", "main.tex"]);
+  const tex = await archive.file("main.tex").async("string");
+  assert.ok(tex.startsWith("\\documentclass[conference,a4paper]{IEEEtran}"));
+  assert.ok(tex.includes("\\title{Samples \\& Models}"));
+  assert.ok(tex.includes("\\section{Introduction}"));
+  assert.ok(tex.includes("\\section*{References}"));
+  assert.ok(tex.includes("x_{i}^{n} = \\frac{"));
+  assert.ok(tex.includes("\\sqrt{t}"));
+  assert.ok(tex.includes("\\tag{6}"));
+  assert.ok(tex.includes("\\begin{tabularx}"));
+  assert.ok(tex.includes("12\\%"));
+  assert.equal(tex.match(/Fig\. 1\. Input\./g)?.length, 1);
+  assert.equal(tex.match(/TABLE I\. Counts/g)?.length, 1);
+  assert.match(tex, /\\includegraphics.*\{figures\/figure-1\.png\}/);
+});
+
+test("user text stays literal in XML and LaTeX, including equations and table cells", async () => {
+  const source = "\\input{file} ^^5c <w:fldSimple/> \\end{document} $ & #";
+  const blocks = [
+    block("title", source), block("equation", source), block("table", "", { cells: [[source]] }),
+  ];
+  const word = await unpack(await makeDocx(blocks));
+  const xml = await word.file("word/document.xml").async("string");
+  assert.equal(xml.match(/&lt;w:fldSimple\/&gt;/g)?.length, 3);
+  assert.ok(!xml.includes("<w:fldSimple"));
+  const archive = await unpack(await makeLatex(blocks));
+  const tex = await archive.file("main.tex").async("string");
+  assert.equal(tex.match(/\\end\{document\}/g)?.length, 1);
+  assert.equal(tex.match(/\\textbackslash\{\}input/g)?.length, 3);
+  assert.doesNotMatch(tex, /\\input|\^\^/);
+});
+
+test("exports refuse externally linked figures and invalid image data", async () => {
+  for (const generate of [makeDocx, makeLatex]) {
+    for (const src of ["https://example.invalid/file.png", "data:image/png;base64,YQ=="])
+      await assert.rejects(generate([block("figure", "", { src })]), /PNG or JPEG/);
+  }
+});

@@ -1,0 +1,8 @@
+{
+  "name": "lipi-formatter",
+  "deploy": {
+    "install": "npm ci --ignore-scripts",
+    "build": "npm run build",
+    "output_directory": "dist"
+  }
+}

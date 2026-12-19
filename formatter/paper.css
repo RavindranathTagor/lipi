@@ -1,0 +1,128 @@
+/* Hallmark · Lipi · IEEE paper editor · ink and vermilion · editable paper */
+/* Critique · Keep all tools on one bar and every field borderless. */
+#workspace { height:100dvh; display:flex; flex-direction:column; background:var(--surface); }
+#toolbar { min-height:64px; padding:0 24px 0 12px; gap:7px; justify-content:space-between; }
+#toolbar .divider { margin:0 10px; }
+#filename { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:1; font-weight:500; font-size:14px; }
+#toolbar button:not(.primary):not(.menu button) { padding:0; width:38px; }
+#toolbar .controls { display:flex; align-items:center; gap:4px; margin-right:clamp(8px,2.5vw,60px); }
+#toolbar select { font-size:14px; min-height:36px; padding:0 6px; }
+#download { padding:0 14px; height:40px; gap:9px; }
+#editor { position:relative; flex:1; min-height:0; display:flex; }
+#outline {
+  background:var(--paper); width:252px; border-right:1px solid var(--line); overflow:auto;
+  padding:22px 14px; font-size:14px; color:var(--muted);
+}
+#outline button {
+  width:100%; text-align:left; justify-content:flex-start; padding:9px 12px; height:auto;
+  line-height:1.4; overflow-wrap:anywhere; color:var(--ink);
+}
+#outline .jump-title { font:normal 20px/1.28 var(--display); margin-bottom:12px; }
+#outline .jump-subheading { padding-left:25px; color:var(--muted); }
+#viewport {
+  flex:1; min-width:0; outline-offset:-2px; background:var(--desk);
+  padding:26px 10px; overflow:auto; overflow-anchor:none;
+}
+#viewport:focus:not(:focus-visible) { outline:none; }
+#viewport:focus-visible { box-shadow:inset 0 0 0 2px var(--selection); outline:none; }
+#scale { margin:auto; width:var(--sheet-width); height:var(--sheet-height); position:relative; overflow:clip; overflow-clip-margin:22px; }
+#pages,#measure { width:210mm; display:grid; gap:22px; }
+#pages { transform-origin:top left; cursor:text; outline:none; caret-color:var(--action); }
+#measure { position:fixed; top:0; left:-10000px; pointer-events:none; visibility:hidden; }
+.page {
+  height:297mm; width:210mm; padding:19.05mm 16mm 25.4mm; background:var(--print-paper); color:var(--print-ink);
+  box-shadow:0 1px 3px var(--contact),0 4px 15px var(--soft-shadow);
+  font:10pt/12pt "Times New Roman",Times,serif; font-synthesis:weight style;
+  text-align:justify; word-break:normal; overflow-wrap:anywhere;
+}
+.printArea { height:100%; display:flex; flex-direction:column; }
+.front { display:flow-root; flex:none; }
+.front:not(:empty) { padding-bottom:16pt; }
+.columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:6.35mm; flex:1; min-height:0; grid-template-rows:minmax(0,1fr); }
+.column { min-width:0; min-height:0; display:flow-root; }
+.page [data-index] { white-space:pre-wrap; }
+.page ::selection { color:inherit; background:var(--selection); }
+.page .title { font-size:24pt; line-height:1.13; text-align:center; padding-bottom:14pt; }
+.page .author { font-size:11pt; line-height:13pt; text-align:center; }
+.page .affiliation { font-style:italic; text-align:center; }
+.page .abstract,.page .keywords { text-indent:4.8mm; font-size:9pt; line-height:10.8pt; font-weight:bold; padding-bottom:9pt; }
+.page .keywords { font-style:italic; padding-bottom:6pt; }
+.page .paragraph { text-indent:3.5mm; }
+/* These are printed IEEE section titles. Preserve their small capitals. */
+.page h2 { font:inherit; text-align:center; font-variant:small-caps; padding:8pt 0 4pt; }
+.page .subheading { text-align:left; font-style:italic; padding:6pt 0 3pt; }
+.page .caption { padding:4pt 0 10pt; font-size:8pt; line-height:10pt; }
+.page .reference { font-size:8pt; line-height:10pt; text-indent:-15pt; padding:0 0 2.5pt 15pt; }
+.page .equation { text-align:center; padding:6pt 0; }
+.page .figure { text-align:center; padding:6pt 0 4pt; line-height:0; cursor:default; }
+.page .figure img { display:inline-block; max-width:100%; object-fit:contain; }
+.page .continued { text-indent:0; padding-top:0; }
+.page .more { text-align-last:justify; padding-bottom:0; }
+.page table { border-collapse:collapse; width:100%; font:8pt/1.2 "Times New Roman",Times,serif; table-layout:fixed; text-align:left; }
+.page td { padding:2pt; border:.5pt solid var(--print-ink); vertical-align:top; }
+.page tr:first-child { font-weight:bold; }
+#workspace footer {
+  display:flex; min-height:33px; justify-content:space-between; align-items:center; padding:5px 24px;
+  font-size:13px; color:var(--muted); border-top:1px solid var(--line); gap:10px;
+}
+#pageStatus { white-space:nowrap; }
+#editHint { text-align:center; }
+@media(max-width:1000px) {
+  #home { grid-template-columns:1.1fr 1fr; }
+  .welcome { width:84%; }
+  .art { width:min(79%,45vh); }
+  .intro { font-size:17px; }
+  #mast { padding:0 3.5vw; }
+  #toolbar { gap:3px; padding-right:12px; }
+  #toolbar .divider { display:none; }
+  #filename { margin:0 10px; }
+}
+@media(max-width:940px) {
+  #outline { position:absolute; z-index:2; left:0; top:0; bottom:0; box-shadow:3px 0 10px var(--shade); }
+  #filename { display:none; }
+  #toolbar .controls { margin:auto; }
+}
+@media(max-width:760px) {
+  #mast { height:66px; padding:0 16px; }
+  #mast .logo { width:56px; }
+  #mast .divider { margin:0 6px 0 14px; }
+  #tools,#help { font-size:14px; padding:0 7px; }
+  #home { min-height:calc(100svh - 66px); grid-template-columns:1fr; }
+  .welcome { width:min(88%,470px); padding:40px 0; }
+  .welcome h1 { font-size:clamp(42px,11.4vw,66px); }
+  .intro { margin:18px 0 24px; font-size:16px; }
+  #drop { min-height:152px; }
+  #drop p { font-size:13px; }
+  .desk { display:none; }
+  #mobileSample { display:flex; margin:24px auto 0; }
+  #busy { min-height:calc(100svh - 66px); }
+  #toolbar { flex-wrap:wrap; padding:7px 10px; }
+  #filename { display:block; }
+  #toolbar .controls { order:3; width:100%; justify-content:center; gap:1px; }
+  #toolbar select { font-size:13px; padding:0 1px; }
+  #toolbar button:not(.primary):not(.menu button) { width:34px; }
+  #download { padding:0 10px; min-width:42px; }
+  #download span,#download i:last-child { display:none; }
+  #viewport { padding:13px 6px; }
+  #workspace footer { padding:5px 12px; font-size:12px; }
+  #workspace footer span:last-child { display:none; }
+}
+@media(max-width:390px) {
+  #help i { display:none; }
+  #mast { padding:0 10px; }
+  #tools,#help { font-size:13px; }
+  #toolList { left:-60px; }
+  #style { width:96px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::after,*::before { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
+}
+@page { size:A4; margin:0; }
+@media print {
+  html,body,#workspace,#editor,#viewport,#scale,#pages { margin:0; padding:0; display:block; width:auto; height:auto; overflow:visible; background:var(--print-paper); transform:none !important; }
+  #toolbar,#outline,#workspace footer,#mast,dialog { display:none !important; }
+  .page { box-shadow:none; break-after:page; break-inside:avoid; print-color-adjust:exact; }
+  .page:last-child { break-after:auto; }
+  #pages { caret-color:transparent; }
+  .page ::selection { background:transparent; }
+}
