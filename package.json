@@ -9,24 +9,42 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3020",
     "build": "vite build",
+    "build:api": "vite build --mode api",
+    "prebuild:amplify": "node scripts/prepare-ai.mjs",
+    "build:amplify": "vite build --mode amplify --logLevel error && node scripts/build-amplify.mjs",
+    "test:amplify": "node tests-browser/amplify.mjs",
+    "package:amplify": "node scripts/package-source.mjs",
+    "preview:api": "node scripts/assisted.mjs --api",
     "preview": "vite preview --host 127.0.0.1 --port 3021",
-    "test": "node --test tests-browser/exports.test.mjs tests-browser/structure.test.mjs",
+    "assisted": "node scripts/assisted.mjs",
+    "test": "node --test tests-browser/*.test.mjs",
+    "test:editor": "node tests-browser/editor-tools.mjs",
+    "test:pagination": "node tests-browser/pagination.mjs",
+    "test:api": "node tests-browser/hosted-browser.mjs && node tests-browser/assisted.mjs --api",
+    "test:assisted": "node tests-browser/assisted.mjs",
     "predev": "node scripts/prepare-ai.mjs",
     "prebuild": "node scripts/prepare-ai.mjs",
     "test:browser": "node tests-browser/workflow.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.27",
+    "@aws-amplifygen3/deployment-manifest": "1.0.0",
+    "@aws-sdk/credential-providers": "3.1194.0",
+    "@aws-amplifygen3/db-js": "1.0.0",
     "@huggingface/transformers": "4.3.2",
     "@lucasmarkes/hairline": "0.5.1",
     "@stylexjs/stylex": "^0.19.0",
     "docx": "9.5.1",
     "jszip": "3.10.1",
     "pdfjs-dist": "4.10.38",
+    "pg": "8.23.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "rtf.js": "3.0.9",
+    "utif": "3.1.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "playwright-core": "1.66.1",
     "vite": "^7.3.1"
   }

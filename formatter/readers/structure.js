@@ -1,3 +1,5 @@
+import { cleanStandaloneRows } from './pdf-furniture.js'
+
 // Keep every body token, including section labels. Numbering is a rendering decision.
 export class InputError extends Error {}
 
@@ -8,7 +10,7 @@ const common = /^(?:introduction|related work|background|literature (?:survey|re
 const byline = /@|\b(?:university|faculty|institute|college|school|department|dept|center|centre|laborator(?:y|ies)|hospital|research group|foundation|academy|academia|research$)\b/i
 const prose = /[.!?]["')\]]?$/
 const prefix = /^(abstract|summary(?=\s*[:.–—-]|$)|key\s*words?|index terms)\b[\s:.–—-]*/i
-const caption = /^(?:fig(?:ure)?|table)\.?\s*(?:[IVXLCDM]+|\d+(?:\.\d+)*)\b/i
+const caption = /^(?:fig(?:ure)?|table)\s*[.\-–]?\s*(?:[IVXLCDM]+|\d+(?:\.\d+)*)\b/i
 const narration = /^\s+(?:shows?|illustrates?|lists?|displays?|includes?|describes?|compares?|summari[sz]es?|presents?|depicts?|reports?|gives?|provides?|is|are|can|has|have)\b/i
 const isRefs = s => /^(references|bibliography)\s*[.:–—-]?$/i.test(s.replace(section, '$1'))
 const entry = /^(?:\[\d{1,6}\]|\(?\d{1,4}[.)](?=\s))/
@@ -55,7 +57,7 @@ function titleIndex(rows) {
       !section.test(text) && !isRefs(text) && rows.slice(1,5).some(r => byline.test(r.text) || r.role === 'author')
     if (page > 1 || !firstHeading && ['abstract','keywords','heading','subheading','reference'].includes(role)) break
     const masthead = /^[A-Z]{2,12}$/.test(text) && rows.slice(i+1,i+4).some(r=>journal.test(r.text))
-    if (!text || text.length > 450 || isMeta(text) || masthead || text.includes('@') ||
+    if (!text || row.inlinePictures || text.length > 450 || isMeta(text) || masthead || text.includes('@') ||
       !firstHeading && role !== 'paragraph') continue
     const score = Math.min(36, size || 11) + 2 * !!bold + 1.5 * !!center - i * 1.2 -
       (text.length < 8 ? 4 : 0) - (text.length > 225 ? 5 : 0) - (byline.test(text) ? 2 : 0)
@@ -65,13 +67,13 @@ function titleIndex(rows) {
 }
 
 export function classify(rows) {
-  rows = rows.filter(row => row.src || row.cells ||
+  rows = cleanStandaloneRows(rows).filter(row => row.src || row.cells ||
     row.text?.trim() && !/^(?:[-_=─━—–*•]\s*){8,}$/.test(row.text))
   const output = []
   const title = titleIndex(rows)
   let front = false, references = false, inBody = false
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]
+    let row = rows[i]
     let text = row.text
     let role = roleOf(text, row, inBody)
     if (i === title) {
@@ -97,7 +99,7 @@ export function classify(rows) {
         /^(?:appendix\b.*|supplement(?:ary material)?|acknowledg[e]?ments?|(?:about (?:the )?)?authors?|(?:author )?biographies)[:.]?$/i.test(text))
       role = 'heading'
     if (role === 'heading') inBody = true
-    if (references && (['caption','figure','table'].includes(role) ||
+    if (references && (['caption','figure','table','equationImage','tableImage'].includes(role) ||
         role === 'subheading' && /^[A-Z]\.\s/.test(text))) references = false
     if (role === 'heading' && !entry.test(text)) references = isRefs(text)
     if (references && !row.role && !/^(?:appendix|supplement|acknowledg)/i.test(text) &&
@@ -117,13 +119,39 @@ export function classify(rows) {
     if (['abstract', 'keywords'].includes(role) && !text.replace(prefix, '').trim()) {
       const next = rows[i+1]
       if (next?.text && ['paragraph', role].includes(roleOf(next.text, next))) {
+        if (next.inlinePictures) row = {...row,inlinePictures:[...(row.inlinePictures || []),...next.inlinePictures]}
         text += ' ' + next.text
         i++
       }
     }
-    const {cells, src, width, height} = row
+    const {cells, src, width, height, merges, math, sourceTag, sourceLines} = row
     output.push({id: 'b' + (output.length + 1), role, text,
+      ...(merges?.length ? {merges} : {}), ...(math ? {math} : {}),
+      ...(row.inlineMath ? {inlineMath:row.inlineMath} : {}),
+      ...(row.inlinePictures ? {inlinePictures:row.inlinePictures} : {}),
+      ...(row.cellPictures ? {cellPictures:row.cellPictures} : {}),
+      ...(sourceTag ? {sourceTag} : {}), ...(sourceLines ? {sourceLines} : {}),
+      ...(row.captionAbove ? {captionAbove:true} : {}),
+      ...(['equationImage','tableImage'].includes(role) ? {page:row.page} : {}),
+      ...(row.ptWidth ? {ptWidth:row.ptWidth} : {}),
       ...(cells ? {cells} : {}), ...(src ? {src, width, height} : {})})
+  }
+  // A single source number can cover several aligned display paragraphs.
+  // Preserve untitled members when the manuscript already has explicit tags.
+  if (output.some(b => b.role === 'equationImage' && b.sourceTag ||
+      b.role === 'equation' && /\s+\(\d+(?:\.\d+)*[a-z]?\)\s*$/i.test(b.text))) {
+    for (const b of output) if (b.role === 'equation') b.preserveNumbering = true
+  }
+  // Keep cross-reference numbers. Only move a trailing table caption when
+  // the table has no preceding caption. A figure caption stays below it.
+  for (let i=0; i<output.length-1; i++) {
+    const table = output[i], next = output[i+1], prev = output[i-1]
+    if (['table','tableImage'].includes(table.role) && !table.captionAbove && next.role === 'caption' &&
+        /^table\b/i.test(next.text) && !(prev?.role === 'caption' && /^table\b/i.test(prev.text))) {
+      output[i] = next
+      output[i+1] = table
+      i++
+    }
   }
   return output
 }

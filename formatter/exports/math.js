@@ -1,3 +1,28 @@
+import { equationTag } from "../export.js";
+
+export function displayParts(block) {
+  const expression = block.text.replace(equationTag, "").trim();
+  return block.math?.expression?.trim() === expression && Array.isArray(block.math.parts)
+    ? block.math.parts : expressionParts(expression);
+}
+
+// Use a native math run only while that precise span still matches. Edits to
+// a formula or to the text before it must never resurrect an old expression.
+export function inlineParts(text, spans, offset = 0) {
+  if (!spans?.length) return [text];
+  const parts = [];
+  let cursor = 0;
+  for (const { start, expression, parts: math } of spans) {
+    const at = start - offset;
+    if (at < cursor || !text.startsWith(expression, at)) continue;
+    if (at > cursor) parts.push(text.slice(cursor, at));
+    parts.push(math);
+    cursor = at + expression.length;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
+}
+
 // Interpret just the unambiguous linear forms emitted by the Word reader.
 // Each atom is either a literal, a fraction, a radical, or a scripted symbol.
 // Unsupported syntax stays editable in its original linear notation.

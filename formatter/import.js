@@ -1,5 +1,6 @@
 import { classify, InputError } from './readers/structure.js'
 import { arrangeFront } from './readers/front.js'
+import { recoverBlocks } from './recovery.js'
 
 export async function readManuscript(file, progress = () => {}) {
   if (!Number.isSafeInteger(file?.size) || file.size < 1 || file.size > 32 * 1024 * 1024)
@@ -17,7 +18,7 @@ export async function readManuscript(file, progress = () => {}) {
       throw new InputError('No editable text found. Try a DOCX or a PDF with selectable text.')
     if (result.length > 8000) throw new InputError('This file has too many sections. Try importing a shorter manuscript.')
     progress(100, 'Manuscript ready')
-    return arrangeFront(result)
+    return recoverBlocks(arrangeFront(result))
   } catch (error) {
     if (error instanceof InputError) throw error
     if (error?.name === 'PasswordException')

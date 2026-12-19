@@ -1,5 +1,7 @@
 import { paginate } from "./layout.js";
-import { labelBlocks } from "./export.js";
+import { labelBlocks, shiftMath, equationTag } from "./export.js";
+import { editorTools } from "./editor-tools.js";
+import { makeEquation } from "./equation-input.js";
 
 const $ = id => document.getElementById(id);
 const root = $("pages"), view = $("viewport"), style = $("style");
@@ -41,16 +43,32 @@ function showStyle(p) {
   if (!p || !blocks[p.i]) return;
   lastPoint = p;
   const role = blocks[p.i].role;
-  style.value = role;
-  style.disabled = !!p.cell;
+  style.value = p.object ? "paragraph" : role;
+  style.disabled = !!p.cell || !!p.object;
+  tools.select(p);
   // A title or author is a full-width field, always preceding the columns.
   const inFront = blocks.slice(0,p.i).every(b => ["title","author","affiliation","byline"].includes(b.role));
   for (const type of ["title","author","affiliation"]) {
     style.querySelector('[value="' + type + '"]').disabled = !inFront;
   }
 }
+function activeMath(el) {
+  const current = root.querySelector(".typeset.editing");
+  const target = el?.closest(".typeset");
+  if (current !== target) {
+    current?.classList.remove("editing");
+    target?.classList.add("editing");
+  }
+}
 document.addEventListener("selectionchange", () => {
+  if (document.querySelector("dialog[open]") || document.activeElement.closest("#imageBar,#tableBar")) return;
   const p = selection()?.a;
+  const inline = root.querySelector(".inlineFormula.editing");
+  if (inline && !inline.contains(window.getSelection().anchorNode)) {
+    inline.classList.remove("editing");
+    inline.contentEditable = "false";
+  }
+  activeMath(p && field(window.getSelection().anchorNode));
   if (p && !same(p,lastPoint)) showStyle(p);
   else if (p) lastPoint = p;
 });
@@ -59,11 +77,31 @@ function locate(p) {
   const items = [...root.querySelectorAll('[data-index="' + p.i + '"]')];
   const el = items.reverse().find(node => node.dataset.cell === p.cell && +node.dataset.start <= p.pos);
   if (!el) return null;
+  if (el.classList.contains("mathInput")) activeMath(el);
+  if (el.querySelector(".inlineArt,.inlineFormula")) {
+    let left = p.pos - +el.dataset.start;
+    for (const [i,node] of [...el.childNodes].entries()) {
+      if (left <= node.textContent.length) return node.nodeType === 3 ? [node,left] : [el,i + Number(left > 0)];
+      left -= node.textContent.length;
+    }
+    return [el,el.childNodes.length];
+  }
   const text = el.firstChild;
   return text?.nodeType === 3 ? [text, Math.min(p.pos - +el.dataset.start, text.length)] : [el,0];
 }
 function restore(p, end = p) {
   if (!p) return;
+  if (p.object || p.display) {
+    const el = root.querySelector(p.object ? '[data-object="' + p.i + '"]' : '[data-index="' + p.i + '"]');
+    if (!el) return;
+    window.getSelection().removeAllRanges();
+    activeMath(null);
+    if (p.object) el.focus({preventScroll:true});
+    else view.focus({preventScroll:true});
+    showStyle(p);
+    (el.closest(".typeset") || el).scrollIntoView({block:"nearest",inline:"nearest"});
+    return;
+  }
   const startNode = locate(p), endNode = locate(end);
   if (!startNode || !endNode) return;
   root.focus({preventScroll:true});
@@ -80,10 +118,10 @@ function historyState() {
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
 }
-function remember(p, group = false) {
+function remember(p, group = false, previous = blocks) {
   const now = Date.now();
   if (!group || now-changeTime > 900 || !same(p, past.at(-1)?.point)) {
-    past.push({blocks, point:p});
+    past.push({blocks:previous, point:p});
     if (past.length > 80) past.shift();
   }
   future = [];
@@ -93,10 +131,15 @@ function remember(p, group = false) {
 }
 function step(from,to) {
   if (!from.length) return;
-  to.push({blocks,point:selection()?.a ?? lastPoint});
+  to.push({blocks,point:tools.current()?.object ? tools.current() : selection()?.a ?? lastPoint});
   const state = from.pop();
   blocks = state.blocks;
   changeTime = 0;
+  if (!state.point) {
+    lastPoint = null;
+    tools.clear();
+    style.disabled = true;
+  }
   refresh(state.point);
   historyState();
 }
@@ -146,6 +189,7 @@ function zoom() {
   root.style.transform = "scale(" + factor + ")";
   root.parentElement.style.setProperty("--sheet-width", root.offsetWidth*factor + "px");
   root.parentElement.style.setProperty("--sheet-height", root.offsetHeight*factor + "px");
+  tools.position();
 }
 $("zoom").onchange = zoom;
 let manualZoom = false;
@@ -178,6 +222,7 @@ function refresh(p,end) {
   zoom();
   if (!$("outline").hidden) outline();
   if (p) restore(p,end);
+  else if (tools.current()) tools.select(tools.current());
   status();
 }
 function redraw() {
@@ -185,7 +230,7 @@ function redraw() {
   const sel = selection();
   if (!sel && root.contains(document.activeElement) && !window.getSelection().isCollapsed) return;
   try {
-    refresh(sel?.a, sel?.b);
+    refresh(tools.current()?.object ? tools.current() : sel?.a,sel?.b);
   } catch (e) {
     $("editHint").textContent = e.message;
     step(past,future);
@@ -203,12 +248,25 @@ function value(p) {
 }
 function change(p, text) {
   const b = {...blocks[p.i]};
+  if (b.inlineMath) b.inlineMath = shiftMath(b.inlineMath, value(p), text, p.cell);
   if (p.cell) {
     const [r,c] = p.cell.split("-");
     b.cells = b.cells.slice();
     b.cells[r] = b.cells[r].slice();
     b.cells[r][c] = text;
-  } else b.text = text;
+  } else {
+    b.text = text;
+    if (b.role === "equation" && b.math?.expression !== text.replace(equationTag,"").trim()) {
+      try {
+        const math = makeEquation(text);
+        b.math = math.math;
+        b.equationInput = text;
+      } catch {
+        delete b.math;
+        delete b.equationInput;
+      }
+    }
+  }
   blocks = blocks.slice();
   blocks[p.i] = b;
 }
@@ -224,8 +282,34 @@ root.addEventListener("compositionstart", () => {composing = true; clearTimeout(
 root.addEventListener("compositionend", () => {composing = false; defer();});
 root.addEventListener("drop",e => e.preventDefault());
 root.addEventListener("dragstart",e => e.preventDefault());
+// A caption and its figure can float past the beginning of a paragraph.
+// A visual selection must never delete source text outside that selection.
+function contiguous(a,b) {
+  if (a.i > b.i) return false;
+  const range = window.getSelection().getRangeAt(0);
+  const first = field(range.startContainer), last = field(range.endContainer);
+  if (first === last && same(a,b)) return true;
+  const items = [...root.querySelectorAll("[data-index],[data-object]")];
+  let start = items.indexOf(first), end = items.indexOf(last);
+  // Backspace and Delete can join two fields from a collapsed caret.
+  if (range.collapsed && a.i !== b.i) {
+    if (+first.dataset.index === b.i) start--;
+    else end++;
+  }
+  if (start < 0 || end >= items.length || end < start ||
+      +items[start].dataset.index !== a.i || +items[end].dataset.index !== b.i) return false;
+  for (let n=start+1; n<=end; n++) {
+    const prev = items[n-1], next = items[n];
+    const i = +prev.dataset.index, j = +next.dataset.index;
+    const offset = +prev.dataset.start + prev.textContent.length;
+    if (j === i && +next.dataset.start === offset) continue;
+    if (j !== i+1 || +next.dataset.start !== 0 || offset !== blocks[i].text.length) return false;
+  }
+  return true;
+}
 function replace(a,b,insert) {
-  if (!same(a,b) && (a.cell || b.cell || blocks.slice(a.i,b.i+1).some(v => v.cells || v.src))) {
+  if ((!same(a,b) && (a.cell || b.cell || blocks.slice(a.i,b.i+1).some(v => v.cells || v.src))) ||
+      !contiguous(a,b)) {
     $("editHint").textContent = "Edit tables and figures separately.";
     return;
   }
@@ -233,7 +317,10 @@ function replace(a,b,insert) {
   const left = value(a).slice(0,a.pos), right = value(b).slice(b.pos);
   const parts = a.cell ? [insert] : insert.split("\n");
   change(a,left + parts[0] + (parts.length === 1 ? right : ""));
+  const pictures = blocks.slice(a.i,b.i+1).flatMap(b => b.inlinePictures || []);
+  if (pictures.length) blocks[a.i].inlinePictures = pictures;
   const added = parts.slice(1).map((text,j) => ({
+    ...(pictures.length ? {inlinePictures:pictures} : {}),
     id:crypto.randomUUID(), role:"paragraph", text:text + (j === parts.length-2 ? right : "")
   }));
   blocks.splice(a.i+1,b.i-a.i,...added);
@@ -254,6 +341,23 @@ root.addEventListener("keydown", e => {
   }
 });
 let pending;
+function commit(next, target) {
+  const prev = blocks;
+  const current = tools.current();
+  const previousPoint = current?.object ? current : selection()?.a ?? lastPoint;
+  // Build the new pages offscreen. An oversized row must not commit half
+  // an edit or invalidate the redo stack.
+  blocks = next;
+  try { refresh(target); }
+  catch (error) { blocks = prev; throw error; }
+  remember(previousPoint,false,prev);
+  pending = null;
+}
+const tools = editorTools({
+  root,view,read:()=>blocks, point:()=>selection()?.a ?? lastPoint,
+  restore,commit,undo:redo=>redo ? step(future,past) : step(past,future),
+  imageSelected:i=>{lastPoint={i,pos:0,object:true};style.value="paragraph";style.disabled=true;}
+});
 root.addEventListener("beforeinput",e => {
   const type = e.inputType;
   pending = null;
@@ -317,6 +421,16 @@ root.addEventListener("input",() => {
   if (!composing) defer();
 });
 root.addEventListener("pointerdown",e => {
+  const inline = e.target.closest(".inlineFormula");
+  if (inline && e.button === 0 && !inline.classList.contains("editing")) {
+    e.preventDefault();
+    inline.classList.add("editing");
+    inline.contentEditable = "inherit";
+    root.focus({preventScroll:true});
+    window.getSelection().setBaseAndExtent(inline.firstChild,0,inline.firstChild,inline.textContent.length);
+    return;
+  }
+  if (e.target.closest(".typeset")) activeMath(e.target);
   if (e.button !== 0 || field(e.target) || e.target.closest(".figure")) return;
   // Click the whitespace alongside a line or below the last line.
   const col = e.target.closest(".column, .front");
@@ -335,6 +449,7 @@ root.addEventListener("pointerdown",e => {
 });
 
 export function openPaper(input) {
+  tools.clear();
   blocks = labelBlocks(input);
   dirty = false;
   lastPoint = null;
@@ -348,10 +463,11 @@ export function openPaper(input) {
   refresh();
   view.scrollTo(0,0);
   view.focus({preventScroll:true});
-  $("editHint").textContent = "Click any text to edit";
+  $("editHint").textContent = "Click text to edit or a picture to resize";
 }
 export function closePaper() {
   clearTimeout(timer);
+  tools.clear();
   root.replaceChildren();
   $("outline").replaceChildren();
   count = 0;

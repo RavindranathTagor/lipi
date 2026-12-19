@@ -3,7 +3,7 @@ export const unnumbered = /^(?:acknowledg(?:e)?ments?|references|bibliography)\s
 const sectionPrefix = /^(?:[IVXLCDM]+[.)]|\d{1,3}(?:\.\d+)*[.)]?)\s+/;
 const subsectionPrefix = /^(?:[A-Z][.)]|\d{1,3}(?:\.\d+)+[.)]?)\s+/;
 const opening = /^(?:abstract|summary|key\s*words?|index terms)\b\s*[.:―–—-]?\s*/i;
-export const equationTag = /\s+\((\d+(?:\.\d+)*)\)\s*$/;
+export const equationTag = /\s+\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i;
 
 function roman(n) {
   let result = "";
@@ -25,11 +25,30 @@ function alpha(n) {
   return result;
 }
 
+// Only spans outside an edited range retain their original math tree.
+// Keep subsequent spans in sync when a prefix or text before them changes.
+export function shiftMath(spans, before, after, cell) {
+  if (!spans?.length || before === after) return spans;
+  let left = 0, right = before.length;
+  const delta = after.length - before.length;
+  while (left < Math.min(before.length,after.length) && before[left] === after[left]) left++;
+  while (right > left && right + delta > left && before[right-1] === after[right+delta-1]) right--;
+  return spans.flatMap(span => {
+    if (cell && cell !== span.row + "-" + span.col) return [span];
+    if (!before.startsWith(span.expression,span.start)) return [];
+    if (span.start + span.expression.length <= left) return [span];
+    if (span.start >= right) return [{...span, start:span.start + delta}];
+    return [];
+  });
+}
+
 export function labelBlocks(blocks) {
   let section = 0, sub = 0, ref = 0, eq = 0;
   return blocks.map(block => {
     const { role } = block;
     let text = String(block.text ?? "");
+    const sourceNumber = role === "equationImage" && /^\((\d{1,6})[a-z]?\)$/i.exec(block.sourceTag || "");
+    if (sourceNumber) eq = Math.max(eq, Number(sourceNumber[1]));
     if (!text.trim()) return { ...block, text };
     if (role === "heading") {
       const title = text.trim().replace(sectionPrefix, "");
@@ -54,10 +73,11 @@ export function labelBlocks(blocks) {
       text = `[${number}] ${text.slice(label?.[0].length || 0).trimStart()}`;
     } else if (role === "equation") {
       const tag = text.match(equationTag);
-      if (!tag) text = `${text.trimEnd()}  (${++eq})`;
-      else if (/^\d{1,6}$/.test(tag[1])) eq = Math.max(eq, Number(tag[1]));
+      if (!tag && !block.preserveNumbering) text = `${text.trimEnd()}  (${++eq})`;
+      else if (tag && /^\d{1,6}$/.test(tag[1])) eq = Math.max(eq, Number(tag[1]));
     }
-    return { ...block, text };
+    const inlineMath = shiftMath(block.inlineMath, block.text, text);
+    return { ...block, text, ...(inlineMath ? {inlineMath} : {}) };
   });
 }
 

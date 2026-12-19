@@ -87,6 +87,7 @@ try {
   assert.match(pdfText,/\/MediaBox\s*\[0 0 59[45]\.\d+ 84[12]\.\d+/);
   await page.click("#back");
   await page.click('button[value="leave"]');
+  await page.locator("#aiToggle").waitFor({state:"visible"});
   await page.locator("#aiToggle input").click({force:true});
   assert.equal(await page.locator("#aiToggle input").isChecked(),false);
   await file.setInputFiles({name:"download.pdf",mimeType:"application/pdf",buffer:pdf});

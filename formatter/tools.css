@@ -1,0 +1,144 @@
+/* Hallmark · Lipi editor · typesetter's desk · paper and ink */
+/* Critique · Keep the paper centred and show measurement controls only for the selected object. */
+:root {
+  --tool-paper:var(--print-paper);
+  --tool-ink:var(--ink);
+  --mark:color-mix(in srgb, var(--action) 9%, var(--tool-paper));
+  --selection-edge:color-mix(in srgb, var(--action) 82%, var(--tool-paper));
+  --formula:"Cambria Math",Georgia,serif;
+  --math-font:"Cambria Math",math;
+  --ieee-caption:small-caps;
+  --code:Consolas,monospace;
+  --tool-shadow:0 4px 18px var(--contact),0 1px 3px var(--shade);
+}
+@media screen {
+  html,body { overflow-x:clip; }
+  .welcome h1 em { font-style:normal; }
+  .welcome h1 { min-width:0; overflow-wrap:break-word; }
+  .intro { max-width:38ch; }
+  .insertTools { display:flex; align-items:center; gap:2px; margin:0 6px; padding:0 7px; border-inline:1px solid var(--line); }
+  #toolbar .controls { margin-right:16px; }
+  #toolbar .insertTools button:not(.primary):not(.menu button) { width:auto; min-width:35px; padding:0 9px; gap:7px; }
+  #toolbar .insertTools button:not(:disabled):hover { background:var(--mark); color:var(--action); }
+  #toolbar .insertTools i { width:17px; height:17px; }
+  #toolbar select { color:var(--tool-ink); }
+  #toolbar select:disabled { color:var(--muted); }
+  #style { max-width:126px; }
+  #viewport { background:var(--desk); }
+  #pages .page [data-object] { cursor:pointer; }
+  #pages .page [data-object]:hover { outline:1px solid var(--selection-edge); outline-offset:2px; }
+  #pages .page .chosen[data-object]:focus { outline:0; }
+  #pages .inlineFormula { cursor:text; }
+  #pages td.chosen { outline:1.5px solid var(--action); outline-offset:-1px; background:var(--mark); }
+  #pages td { cursor:text; }
+  #pages .figure img, #pages td { scroll-margin-block:65px; }
+  #toolbar .controls button,#toolbar .controls select { min-height:34px; }
+  #toolbar .controls button[aria-expanded=true] { color:var(--action); background:var(--mark); }
+  #imageFrame { position:fixed; z-index:1; pointer-events:none; outline:1.5px solid var(--selection-edge); }
+  #imageFrame i { position:absolute; width:24px; height:24px; pointer-events:auto; touch-action:none; }
+  #imageFrame i::before {
+    content:""; position:absolute; inset:7px; box-sizing:border-box; border-radius:3px;
+    background:var(--tool-paper); border:2px solid var(--action);
+  }
+  #imageFrame i[data-corner^="n"] { top:-12px; }
+  #imageFrame i[data-corner^="s"] { bottom:-12px; }
+  #imageFrame i[data-corner$="w"] { left:-12px; }
+  #imageFrame i[data-corner$="e"] { right:-12px; }
+  #imageFrame i[data-corner="nw"],#imageFrame i[data-corner="se"] { cursor:nwse-resize; }
+  #imageFrame i[data-corner="ne"],#imageFrame i[data-corner="sw"] { cursor:nesw-resize; }
+  .objectBar {
+    display:flex; position:fixed; z-index:2; align-items:center; padding:4px; gap:2px;
+    background:var(--tool-paper); color:var(--tool-ink); box-shadow:var(--tool-shadow);
+    border-radius:10px; border:1px solid var(--edge);
+  }
+  .objectBar button { min-width:32px; min-height:32px; padding:0 8px; font-size:13px; gap:4px; }
+  .objectBar i[data-icon] { height:16px; width:16px; }
+  .objectBar label { display:flex; align-items:center; font-size:12px; color:var(--muted); gap:3px; }
+  #imageWidth { appearance:textfield; font-size:13px; color:var(--ink); text-align:center; border:1px solid var(--line); border-radius:5px; width:48px; height:28px; font-variant-numeric:tabular-nums; }
+  #imageWidth::-webkit-inner-spin-button { appearance:none; }
+  #clearImage,#tableOptions { margin-left:5px; }
+  #tableOptions i svg { stroke-width:3; }
+  #clearImage:hover,#tableMenu button[data-edit^="delete"]:hover { color:var(--accent); background:var(--tint); }
+  #tableMenu { width:186px; top:calc(100% + 5px); max-height:55dvh; overflow:auto; }
+  #tableMenu.up { top:auto; bottom:calc(100% + 5px); }
+  #tableMenu button { justify-content:flex-start; }
+  #tableMenu hr { margin:5px 0; }
+  .insertDialog { max-height:90dvh; padding:25px; border:1px solid var(--edge); }
+  .insertDialog h2 { font-size:26px; margin-bottom:21px; }
+  .insertDialog label { display:block; font-size:14px; font-weight:550; }
+  .insertDialog input { display:block; margin-top:6px; width:100%; min-height:40px; font-size:15px; border:1px solid var(--outline); background:var(--tool-paper); padding:7px 10px; border-radius:7px; }
+  .dialogActions { display:flex; justify-content:flex-end; align-items:center; gap:12px; padding-top:21px; }
+  #removeEquation { margin-right:auto; color:var(--accent-hover); }
+  .dialogActions .astryx-button { background:var(--action); color:var(--surface); border-radius:7px; padding:0 16px; box-shadow:none; font-size:14px; }
+  .dialogActions .astryx-button:not(:disabled):hover { background:color-mix(in srgb,var(--action) 85%,var(--ink)); }
+  #tableDialog { width:min(337px,94vw); }
+  .dimensions { display:flex; gap:18px; }
+  .dimensions label { flex:1; }
+  #tablePicker { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); margin:-2px -2px 16px; }
+  #tablePicker span { aspect-ratio:1; padding:2px; cursor:pointer; }
+  #tablePicker span::before { content:""; display:block; height:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:4px; }
+  #tablePicker .lit::before { border-color:var(--action); background:var(--mark); }
+  #equationDialog { width:min(510px,94vw); }
+  #mathPreview {
+    background:var(--paper); display:grid; align-items:center; min-height:104px; max-height:29vh;
+    padding:16px; overflow:auto; border-radius:8px; border:1px solid var(--edge); color:var(--muted);
+    font-size:14px; text-align:center;
+  }
+  #mathPreview .mathView { width:max-content; min-width:100%; color:var(--ink); font:22px var(--formula); }
+  #mathTools { display:flex; flex-wrap:wrap; justify-content:space-between; margin:8px 0 16px; gap:4px; }
+  #mathTools button { min-height:35px; min-width:34px; flex:1; font:20px var(--formula); padding:0 4px; border:1px solid var(--edge); }
+  #mathTools button:hover { background:var(--mark); color:var(--action); }
+  #mathSource { font:16px var(--code); }
+  #mathNote { font-size:13px; }
+  #mathSource[aria-invalid=true]+p { color:var(--accent-hover); }
+  #loupe { float:right; width:79px; height:79px; margin:0 0 8px 10px; }
+  #dotLoader,#exportLoader { container-type:inline-size; position:relative; display:block; aspect-ratio:1; flex:none; color:var(--action); }
+  #dotLoader { width:98px; margin-bottom:30px; }
+  #exportLoader { width:23px; color:inherit; }
+  #download:disabled i[data-icon] { display:none; }
+  #dotLoader b,#exportLoader b { position:absolute; left:47%; top:47%; width:6%; height:6%; border-radius:50%; background:currentColor; }
+  #dotLoader b:nth-child(7n) { color:var(--accent); }
+  #exportLoader b { width:8%; height:8%; }
+  #busy .meter { margin-top:10px; }
+  #busy #progressFile { margin-top:12px; }
+  @media(max-width:1120px) {
+    #toolbar .controls { gap:2px; margin-right:6px; }
+    #toolbar .insertTools { gap:1px; padding:0 4px; margin:0 4px; }
+    #toolbar .insertTools button span { display:none; }
+    #toolbar .insertTools i { width:18px; height:18px; }
+  }
+  @media(max-width:800px) {
+    #toolbar { flex-wrap:wrap; gap:6px; padding:7px 10px; }
+    #filename { display:block; margin:0 6px; }
+    #toolbar .controls { width:100%; margin:0; order:3; justify-content:center; }
+    #toolbar .controls button, #toolbar .controls select { min-height:36px; }
+    #toolbar .insertTools button span { display:inline; }
+  }
+  @media(max-width:590px) {
+    #toolbar .controls { justify-content:space-between; gap:0; }
+    #toolbar .insertTools button span { display:none; }
+    #toolbar .insertTools button:not(.primary):not(.menu button) { min-width:30px; padding:0 6px; }
+    #toolbar .insertTools { margin:0; padding:0 3px; }
+    #toolbar #style { width:clamp(56px,23vw,110px); }
+    #toolbar #zoom { width:72px; }
+    #toolbar button:not(.primary):not(.menu button) { width:31px; }
+    #toolbar .controls select { font-size:12px; min-width:0; }
+    #imageFrame i::before { inset:6px; }
+    #mathTools { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
+    #editHint { font-size:11px; }
+    .objectBar button { min-height:37px; }
+    .insertDialog { padding:19px; }
+    .dialogActions { gap:6px; }
+    .dialogActions > button { padding:0 6px; }
+  }
+  @media(max-width:360px) {
+    #toolbar { padding-inline:4px; }
+    #toolbar button:not(.primary):not(.menu button) { width:27px; }
+    #toolbar .insertTools button:not(.primary):not(.menu button) { min-width:27px; padding:0 3px; }
+    #toolbar #style { width:60px; }
+    .dialogActions .astryx-button { padding:0 8px; }
+  }
+}
+@media print {
+  #imageFrame, .objectBar { display:none !important; }
+}

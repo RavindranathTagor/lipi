@@ -122,7 +122,12 @@ dialog h2 { font:normal 30px/1.3 var(--display); letter-spacing:-.02em; }
 dialog h3 { font-size:16px; margin:22px 0 5px; }
 dialog p { font-size:15px; line-height:1.5; color:var(--muted); margin-top:7px; }
 #about form { position:absolute; top:20px; right:15px; }
-#leave form { display:flex; justify-content:flex-end; gap:10px; margin-top:24px; }
+#leave form,#sharing form { display:flex; justify-content:flex-end; gap:10px; margin-top:24px; flex-wrap:wrap; }
+#candidates { margin:16px 0 0; padding:0 0 0 20px; max-height:28vh; overflow:auto; font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+#candidates li { white-space:pre-wrap; }
+#candidates img { display:block; max-width:100%; margin:6px 0; }
+#imageChoice { font-size:14px; margin-top:14px; }
+#imageChoice:not([hidden]) { display:flex; gap:8px; align-items:center; }
 #busy { min-height:calc(100svh - 82px); display:flex; align-items:center; flex-direction:column; justify-content:center; padding:30px; }
 #loupe { width:175px; height:165px; margin-bottom:15px; }
 #loupe svg { width:100%; height:100%; }

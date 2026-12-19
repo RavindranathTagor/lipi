@@ -1,11 +1,14 @@
 import {
-  AlignmentType, BorderStyle, Document, ImageRun, Math as OfficeMath, MathRun, Packer,
+  AlignmentType, BorderStyle, BuilderElement, Document, ImageRun, Math as OfficeMath, MathRun, Packer,
   MathFraction, MathRadical, MathSubScript, MathSuperScript, MathSubSuperScript,
+  MathLimitLower, MathLimitUpper, VerticalMergeType, createMathNAryProperties,
   Paragraph, SectionType, Tab, TabStopType, Table, TableCell, TableLayoutType,
   TableRow, TextRun, WidthType,
 } from "docx";
 import { equationTag, imageData } from "../export.js";
-import { expressionParts } from "./math.js";
+import { hasCustomWidth, imageAspectRatio, imageWidthMm } from "../image-size.js";
+import { displayParts, inlineParts } from "./math.js";
+import { tableGrid } from "../table-grid.js";
 
 // Measurements in twips and half points, from the reference A4 conference
 // document used by the desktop engine. Build an empty package for each paper.
@@ -27,37 +30,104 @@ const styles = {
   reference: { alignment: both, spacing: { after: 50, line: 240 }, indent: { left: 300, hanging: 300 } },
 };
 
+// Text extracted from embedded PDF fonts can contain characters forbidden in
+// XML 1.0. Apply the same rule to math and image descriptions as to body text.
+function xmlText(value) {
+  return String(value ?? "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/gu, "\ufffd");
+}
+
 function runs(value, size = 20, options = {}) {
-  return String(value ?? "").split(/\r\n?|\n/).map((line, index) => new TextRun({
+  return xmlText(value).split(/\r\n?|\n/).map((line, index) => new TextRun({
     font, size, ...options,
-    text: line.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "\ufffd"),
+    text: line,
     ...(index ? { break: 1 } : {}),
   }));
 }
 
+function textRuns(text, spans, size, options, offset) {
+  return inlineParts(text, spans, offset).flatMap(part => typeof part === "string" ?
+    runs(part, size, options) : [new OfficeMath({ children: part.map(mathPart) })]);
+}
+
+// Build only known Office Math elements. In particular, a symbol from the
+// input can be an escaped attribute value but cannot become an XML tag.
+const element = (name, children) => new BuilderElement({ name: "m:" + name, children });
+const property = (name, value) => new BuilderElement({ name: "m:" + name,
+  attributes: { value: { key: "m:val", value: xmlText(value) } } });
+const operand = value => Array.isArray(value) ? value.map(mathPart) :
+  value == null ? [] : [new MathRun(xmlText(value))];
+
 function mathPart(part) {
-  const run = text => [new MathRun(text)];
-  if (typeof part === "string") return new MathRun(part);
-  if (part.numerator) return new MathFraction({
-    numerator: run(part.numerator), denominator: run(part.denominator),
-  });
-  if (part.radicand) return new MathRadical({ children: run(part.radicand) });
-  const options = { children: run(part.base) };
-  if (part.sub) options.subScript = run(part.sub);
-  if (part.sup) options.superScript = run(part.sup);
+  if (typeof part === "string") return new MathRun(xmlText(part));
+  if (part.numerator != null) {
+    const numerator = operand(part.numerator), denominator = operand(part.denominator);
+    return part.noBar ? element("f", [element("fPr", [property("type", "noBar")]),
+      element("num", numerator), element("den", denominator)]) :
+      new MathFraction({ numerator, denominator });
+  }
+  if (part.radicand != null) return new MathRadical({ children: operand(part.radicand),
+    ...(part.degree ? { degree: operand(part.degree) } : {}) });
+  const base = value => element("e", operand(value));
+  if (part.matrix) {
+    if (part.array) return element("eqArr", part.matrix.map(row => base(row[0])));
+    const count = part.matrix.reduce((max, row) => Math.max(max, row.length), 1);
+    const columns = element("mcPr", [property("count", count), property("mcJc", "center")]);
+    return element("m", [element("mPr", [element("mcs", [element("mc", [columns])])]),
+      ...part.matrix.map(row => element("mr", row.map(base)))]);
+  }
+  if (part.left != null) return element("d", [
+    element("dPr", [property("begChr", part.left), property("endChr", part.right)]), base(part.body)]);
+  if (part.op != null) return element("nary", [
+    createMathNAryProperties({ accent: xmlText(part.op), hasSubScript: !!part.sub,
+      hasSuperScript: !!part.sup, limitLocationVal: /[∫-∳]/u.test(part.op) ? "subSup" : "undOvr" }),
+    element("sub", operand(part.sub)), element("sup", operand(part.sup)), base(part.body)]);
+  if (part.accent) {
+    const name = part.accent === "bar" ? "bar" : part.accent === "groupChr" ? "groupChr" : "acc";
+    const properties = [];
+    if (name !== "bar") properties.push(property("chr", part.over ?? part.under));
+    if (name !== "acc") properties.push(property("pos", part.over ? "top" : "bot"));
+    return element(name, [element(name + "Pr", properties), base(part.base)]);
+  }
+  if (part.pre) return element("sPre", [element("sub", operand(part.sub)),
+    element("sup", operand(part.sup)), base(part.base)]);
+  const options = { children: operand(part.base) };
+  if (part.under != null) return new MathLimitLower({ ...options, limit: operand(part.under) });
+  if (part.over != null) return new MathLimitUpper({ ...options, limit: operand(part.over) });
+  if (part.sub) options.subScript = operand(part.sub);
+  if (part.sup) options.superScript = operand(part.sup);
+  if (!part.sub && !part.sup) return element("box", [element("e", options.children)]);
   if (part.sub && part.sup) return new MathSubSuperScript(options);
   return part.sub ? new MathSubScript(options) : new MathSuperScript(options);
 }
 
-function paragraph({ role, text }) {
+function pictureRuns(text, pictures, inlineMath, size, options = {}) {
+    const map = new Map(pictures.map(p => [p.token,p]));
+    let cursor = 0;
+    return text.split(/([\ue000-\uf8ff])/g).flatMap(s => {
+      const offset = cursor;
+      cursor += s.length;
+      const pic = map.get(s);
+      if (!pic) return textRuns(s, inlineMath, size, options, offset);
+      const { data, type } = imageData(pic);
+      return [new ImageRun({type, data, transformation: {
+        width: Math.round(pic.ptWidth*4/3), height: Math.round(pic.ptHeight*4/3)
+      }})];
+    });
+}
+
+function paragraph(block) {
+  const { role, text } = block;
   const sizes = { title: 48, author: 22, abstract: 18, keywords: 18, caption: 16, reference: 16, source: 16 };
   const options = { ...styles[role] || body, widowControl: true };
   let children;
-  if (role === "abstract" || role === "keywords") {
+  if (block.inlinePictures?.length) {
+    children = pictureRuns(text, block.inlinePictures, block.inlineMath, sizes[role] || 20);
+  } else if (role === "abstract" || role === "keywords") {
     const label = text.slice(0, text.indexOf("—") + 1);
     children = [
       ...runs(label, 18, { bold: true, italics: true }),
-      ...runs(text.slice(label.length), 18, { bold: true, italics: role === "keywords" }),
+      ...textRuns(text.slice(label.length), block.inlineMath, 18,
+        { bold: true, italics: role === "keywords" }, label.length),
     ];
   } else if (role === "equation" && text.trim()) {
     const mark = text.match(equationTag);
@@ -71,7 +141,7 @@ function paragraph({ role, text }) {
       { type: TabStopType.RIGHT, position: COLUMN },
     ];
     const tab = () => new TextRun({ children: [new Tab()] });
-    const parts = expressionParts(expr) ?? [expr];
+    const parts = displayParts(block) ?? [expr];
     children = [tab(), new OfficeMath({ children: parts.map(mathPart) })];
     if (mark) children.push(tab(), ...runs(`(${mark[1]})`));
   } else {
@@ -81,7 +151,7 @@ function paragraph({ role, text }) {
       options.keepNext = true;
       options.spacing = { before: 240, after: 120 };
     }
-    children = runs(text, sizes[role] || 20, {
+    children = textRuns(text, block.inlineMath, sizes[role] || 20, {
       smallCaps: role === "heading" || tableCaption,
       italics: role === "subheading" || role === "affiliation",
     });
@@ -89,7 +159,8 @@ function paragraph({ role, text }) {
   return new Paragraph({ ...options, children });
 }
 
-function table(cells, byline = false) {
+function table(block, byline = false) {
+  const { cells } = block;
   const count = Math.max(...cells.map(row => row.length));
   if (count > 63) throw Error("Split the table into groups of at most 63 columns for Word.");
   const total = byline ? 11906 - 2 * 907 : COLUMN;
@@ -101,15 +172,20 @@ function table(cells, byline = false) {
     ...(byline ? { borders: Object.fromEntries(
       ["left","right","bottom","top","insideHorizontal","insideVertical"].map(edge =>
         [edge,{ style:BorderStyle.NONE,size:0,color:"auto" }])) } : {}),
-    margins: { top: 40, bottom: 40, left: 48, right: 48 },
-    rows: cells.map((row, i) => new TableRow({
-      tableHeader: i === 0,
-      children: widths.map((width, col) => new TableCell({
-        width: dxa(width),
+    margins: !byline && count >= 7 ? { top: 30, bottom: 30, left: 30, right: 30 } :
+      { top: 40, bottom: 40, left: 48, right: 48 },
+    rows: tableGrid(block).map((row, i) => new TableRow({
+      tableHeader: i === 0 && !row.some(c => c.rowSpan > 1),
+      children: row.map(({ col, colSpan, rowSpan, continuation, text, inlineMath }) => new TableCell({
+        width: dxa(widths.slice(col, col + colSpan).reduce((sum, w) => sum + w, 0)),
+        columnSpan: colSpan > 1 ? colSpan : undefined,
+        verticalMerge: continuation ? VerticalMergeType.CONTINUE : rowSpan > 1 ? VerticalMergeType.RESTART : undefined,
         children: [new Paragraph({
           alignment: center, spacing: { before: 0, after: 0, line: 240 },
-          children: byline ? runs(row[col],i === 0 ? 22 : 18,{ italics:i > 0 }) :
-            runs(row[col], 16, { bold: i === 0 }),
+          children: byline ? runs(text,i === 0 ? 22 : 18,{ italics:i > 0 }) :
+            block.cellPictures && /[\ue000-\uf8ff]/.test(text) ?
+            pictureRuns(text,block.cellPictures,inlineMath,16,{bold:i===0}) :
+            textRuns(text, inlineMath, 16, { bold: i === 0 }),
         })],
       })),
     })),
@@ -118,13 +194,19 @@ function table(cells, byline = false) {
 
 function figure(block, caption) {
   const { data, type } = imageData(block);
-  const ratio = block.width > 0 && block.height > 0 ? block.width / block.height : 1;
-  const width = Math.max(1, Math.floor(block.role === "emblem" ? Math.min(46,23*ratio) : Math.min(322, 344 * ratio)));
+  const ratio = imageAspectRatio(block);
+  const resized = block.role !== "emblem" && hasCustomWidth(block);
+  // ImageRun accepts fractional 96 dpi pixels and rounds after conversion to EMUs.
+  const width = resized ? imageWidthMm(block) * 96 / 25.4 :
+    Math.max(1, Math.floor(block.role === "emblem" ? Math.min(46,23*ratio)
+      : Math.min(322, 344 * ratio, block.ptWidth ? block.ptWidth*4/3 : Infinity)));
+  const height = resized ? width / ratio : Math.max(1, Math.round(width / ratio));
+  const title = block.role === "equationImage" ? "Equation" : block.role === "tableImage" ? "Table" : "Figure";
   return new Paragraph({
     alignment: center, spacing: { before: 120, after: 80 }, keepNext: !!caption,
     children: [new ImageRun({
-      type, data, transformation: { width, height: Math.max(1, Math.round(width / ratio)) },
-      altText: { title: "Figure", name: "Figure", description: caption || "" },
+      type, data, transformation: { width, height },
+      altText: { title, name: title, description: xmlText(caption || block.sourceTag) },
     })],
   });
 }
@@ -150,12 +232,15 @@ export function word(blocks) {
     if (block.role === "emblem" && block.src) {
       front.push(figure(block,"Publisher mark"));
     } else if (block.role === "byline") {
-      front.push(table(block.cells,true));
+      front.push(table(block,true));
+    } else if (["tableImage", "equationImage"].includes(block.role) && block.src) {
+      content.push(figure(block));
     } else if (block.role === "figure" && block.src) {
       const next = blocks[i + 1];
-      content.push(figure(block, next?.role === "caption" ? next.text : ""));
+      const paired = next?.role === "caption" && !/^tab(?:le\b|\.)/i.test(next.text);
+      content.push(figure(block, paired ? next.text : ""));
     } else if (block.role === "table" && block.cells?.some(row => row.length)) {
-      content.push(table(block.cells));
+      content.push(table(block));
     } else if (["title", "author", "affiliation", "source"].includes(block.role)) {
       front.push(paragraph(block));
     } else {

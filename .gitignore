@@ -8,10 +8,14 @@ __pycache__/
 benchmarks/generated/
 build/
 dist/
+dist-api/
 .env
 .env.*
 node_modules/
 .amplify/
+.astro/
+dist-host/
+output/deploy/
 .secrets/
 amplify.local.json
 .hallmark/

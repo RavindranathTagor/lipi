@@ -1,6 +1,9 @@
 import {GlobalWorkerOptions, getDocument, OPS, Util} from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {clean, InputError, roleOf} from './structure.js'
+import {removeFurniture} from './pdf-furniture.js'
+import {tableRegions} from './pdf-tables.js'
+import {displayRegions, separateDisplays} from './pdf-displays.js'
 
 GlobalWorkerOptions.workerSrc = worker
 const tooLarge = () => new InputError('This PDF is too large to process safely. Try a shorter copy.')
@@ -13,6 +16,7 @@ const list = /^(?:[•●▪◦]|\([a-z]\)|[-–])\s+/
 const textSize = lines => {
   const samples = new Map()
   for (const line of lines) {
+    if (!line.text) continue
     const size = Math.round(line.size * 2) / 2
     samples.set(size, (samples.get(size) || 0) + line.text.length)
   }
@@ -164,36 +168,72 @@ function drawings(ops, viewport, lines) {
       const x = Math.max(0,Math.min(...xs.map(v=>v.x), ...above.map(l=>l.x))-3)
       const right = Math.min(viewport.width,Math.max(...xs.map(v=>v.right), ...above.map(l=>l.right))+3)
       const top = Math.max(0,Math.min(...xs.map(v=>v.top), ...above.map(l=>l.y-l.size))-2)
-      if (right > x+80 && bottom > top+60) return [{x,right,top,bottom}]
+      if (right > x+80 && bottom > top+60) return {figures:[{x,right,top,bottom}],vectors}
     }
   }
   const plots = !captions.length ? [] : cluster(vectors,4).filter(r => r.count >= 4 &&
     sized(r) > 60 && r.bottom-r.top > 36 && captions.some(c =>
       c.y > r.bottom && c.y - r.bottom < 60 && c.x < r.right && c.right > r.x))
-  return cluster([...images, ...plots], 3).filter(r =>
+  const figures = cluster([...images, ...plots], 3).filter(r =>
     r.top < viewport.height * .92 && r.bottom > viewport.height * .08 &&
     sized(r) * (r.bottom-r.top) < viewport.width * viewport.height * .72)
+  return {figures,vectors}
 }
 
-async function addFigures(page, lines, viewport, rects, budget) {
-  if (!rects.length) return lines
-  const scale = Math.min(2.5, 2400 / Math.max(viewport.width, viewport.height))
+async function addObjects(page, lines, viewport, {figures,vectors}, budget) {
+  const size = textSize(lines), cut = gutter(lines,viewport.width)
+  const tables = tableRegions(lines,vectors,viewport,size,cut)
+  const consumed = new Set(tables.flatMap(r=>r.members))
+  // Join a wrapped caption before column detection can split its short
+  // last line or detach the superscripts of an inline expression.
+  for (const table of tables) {
+    const c = table.captionAbove
+    if (!c) continue
+    const tail = lines.filter(l => !consumed.has(l) && l.y>c.y+.25*c.size &&
+      l.y<table.top && l.x>=Math.min(c.x,table.x)-size && l.right<=Math.max(c.right,table.right)+size)
+    if (tail.length && tail.every(l=>!l.vertical && l.size<=c.size*1.12 &&
+        ['paragraph','equation'].includes(roleOf(l.text)))) {
+      c.text += ' ' + tail.sort(lineOrder).map(l=>l.text).join(' ')
+      for (const l of tail) consumed.add(l)
+    }
+    table.captionAbove = true
+  }
+  const remaining = lines.filter(l => !consumed.has(l) && !figures.some(r =>
+    l.x >= r.x - 1 && l.right <= r.right + 1 && l.y > r.top && l.y <= r.bottom))
+  const displays = displayRegions(remaining,viewport,size,cut)
+  for (const d of displays) for (const l of d.members) consumed.add(l)
+  const result = remaining.filter(l=>!consumed.has(l))
+  for (const {members,...table} of tables) {
+    if (table.cells) result.push({...table,text:'',y:table.top,size:0})
+  }
+  const regions = [...figures,...tables.filter(t=>!t.cells),...displays]
+  if (!regions.length) return result.sort(lineOrder)
+  const scale = regions.length===figures.length ?
+    Math.min(2.5,2400/Math.max(viewport.width,viewport.height)) :
+    Math.min(4,3200/Math.max(viewport.width,viewport.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(viewport.width * scale)
   canvas.height = Math.ceil(viewport.height * scale)
   const crop = document.createElement('canvas')
   try {
-    await page.render({canvasContext:canvas.getContext('2d'), viewport:page.getViewport({scale})}).promise
-    const result = lines.filter(l => !rects.some(r =>
-      l.x >= r.x - 1 && l.right <= r.right + 1 && l.y > r.top && l.y <= r.bottom))
-    for (const r of rects) {
-      crop.width = Math.max(1, Math.ceil(sized(r)*scale))
-      crop.height = Math.max(1, Math.ceil((r.bottom-r.top)*scale))
-      crop.getContext('2d').drawImage(canvas,-r.x*scale,-r.top*scale)
+    const context = canvas.getContext('2d',{willReadFrequently:displays.some(d=>d.splits.length)})
+    await page.render({canvasContext:context, viewport:page.getViewport({scale})}).promise
+    const rects = regions.flatMap(r=>r.splits ? separateDisplays(context,r,scale) : r)
+    for (const {members,...r} of rects) {
+      const x = Math.floor(r.x*scale), y = Math.round(r.top*scale)
+      const w = Math.ceil(r.right*scale)-x, h = Math.round(r.bottom*scale)-y
+      const ratio = Math.min(1,(members ? 1600 : 2400)/Math.max(w,h))
+      crop.width = Math.max(1,Math.round(w*ratio))
+      crop.height = Math.max(1,Math.round(h*ratio))
+      const output = crop.getContext('2d')
+      output.imageSmoothingQuality = 'high'
+      output.drawImage(canvas,x,y,w,h,0,0,crop.width,crop.height)
       const src = crop.toDataURL('image/png')
       budget.images += src.length
       if (budget.images > 48_000_000) throw tooLarge()
-      result.push({...r, src, role: 'figure', text:'', width:crop.width, height:crop.height, y:r.top, size:0})
+      const sourceLines = members?.map(({text,x,y,right,size})=>({text,x,y,right,size}))
+      result.push({...r, src, role:r.role || 'figure', text:'', width:crop.width, height:crop.height,
+        y:r.top, size:0, ...(sourceLines ? {sourceLines} : {})})
     }
     return result.sort(lineOrder)
   } finally {
@@ -293,14 +333,10 @@ function paragraphs(lines, page, size) {
   return blocks
 }
 
-function marginKey(line) {
-  return line.text.toLowerCase().replace(/\d+/g,'#').trim()
-}
-
 export async function extract(bytes, progress) {
   const loading = getDocument({data:bytes, isEvalSupported:false, enableXfa:false,
     useSystemFonts:true, maxImageSize:32_000_000, verbosity:0})
-  const pages = [], marginPages = new Map(), budget={images:0}
+  const rawPages = [], budget={images:0}
   let chars = 0
   try {
     const pdf = await loading.promise
@@ -317,25 +353,15 @@ export async function extract(bytes, progress) {
         if (chars > 1_200_000) throw tooLarge()
         const ops = await page.getOperatorList()
         if (!lines.length && ops.fnArray.some(op => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op))) throw scanned()
-        const rects = drawings(ops,viewport,lines)
-        const items = await addFigures(page,lines,viewport,rects,budget)
-        for (const l of items) {
-          if (!l.text || (l.y >= viewport.height * .085 && l.y <= viewport.height * .92)) continue
-          l.edge = true
-          const key = marginKey(l)
-          if (!marginPages.has(key)) marginPages.set(key,new Set())
-          marginPages.get(key).add(i)
-        }
-        pages.push({items, width:viewport.width, page:i})
+        const items = await addObjects(page,lines,viewport,drawings(ops,viewport,lines),budget)
+        rawPages.push({items, width:viewport.width, height:viewport.height, page:i})
       } finally { page.cleanup() }
     }
   } finally { await loading.destroy() }
+  const pages = removeFurniture(rawPages)
   const size = textSize(pages.flatMap(p=>p.items))
   const blocks = []
-  for (const {items,width,page} of pages) {
-    const lines = items.filter(l => !l.edge ||
-      !/^(?:page\s*)?\d+(?:\s*(?:\/|of)\s*\d+)?$/i.test(l.text) &&
-      marginPages.get(marginKey(l)).size < Math.max(2,Math.ceil(pages.length * .35)))
+  for (const {items:lines,width,page} of pages) {
     const cut = gutter(lines,width)
     for (const band of columnBands(lines,cut,page === 1,size)) blocks.push(...paragraphs(band,page,size))
   }

@@ -1,10 +1,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import JSZip from "jszip";
-import { labelBlocks, makeDocx, makeLatex } from "../formatter/export.js";
+import { labelBlocks, makeDocx, makeLatex, shiftMath } from "../formatter/export.js";
 
 const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const block = (role, text = "", data = {}) => ({ role, text, ...data });
+test("Word only keeps a figure with its own caption", async () => {
+  const figure = block("figure","",{src:pixel,width:1,height:1});
+  const doc = await JSZip.loadAsync(await (await makeDocx([
+    figure,block("caption","Fig. 1. Overview"),figure,block("caption","Table II. Scores"),
+    block("table","",{cells:[["Data","Score"],["Test","42"]]})
+  ])).arrayBuffer());
+  const xml = await doc.file("word/document.xml").async("string");
+  const images = xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g).filter(p=>p.includes("<w:drawing>"));
+  assert.equal(images.length,2);
+  assert.match(images[0],/<w:keepNext\s*\/>/);
+  assert.doesNotMatch(images[1],/<w:keepNext\s*\/>/);
+  assert(!images[1].includes("Table II"));
+});
+test("inline math follows prefix edits and only the edited formula loses its tree", () => {
+  const text = "x + y";
+  const spans = [{start:0,expression:"x",parts:["x"]},{start:4,expression:"y",parts:["y"]}];
+  assert.deepEqual(shiftMath(spans,text,"z + y"),[spans[1]]);
+  assert.deepEqual(shiftMath(spans,text,"a + x + y").map(s=>s.start),[4,8]);
+  const [abstract] = labelBlocks([block("abstract",text,{inlineMath:spans})]);
+  assert.equal(abstract.text.slice(abstract.inlineMath[1].start),"y");
+});
+test("one caption can contain both a legacy image and native inline math", async () => {
+  const item = block("caption","Table 1. \ue000 and x",{
+    inlineMath:[{start:15, expression:"x",parts:["x"]}],
+    inlinePictures:[{token:"\ue000",src:pixel,ptWidth:8,ptHeight:8}],
+  });
+  const zip = await JSZip.loadAsync(await (await makeDocx([item])).arrayBuffer());
+  const xml = await zip.file("word/document.xml").async("string");
+  assert.match(xml,/<m:oMath>/);
+  assert.match(xml,/<w:drawing>/);
+  assert(!xml.includes("\ue000"));
+});
+test("legacy symbols stay in their table cell in both downloads", async () => {
+  const table = block("table","",{cells:[["A","B"],["2","\ue005 units"]],
+    cellPictures:[{token:"\ue005",src:pixel,ptWidth:8,ptHeight:8}]});
+  const doc = await JSZip.loadAsync(await (await makeDocx([table])).arrayBuffer());
+  const xml = await doc.file("word/document.xml").async("string");
+  assert.match(xml,/<w:tc>[^]*<w:drawing>[^]*units[^]*<\/w:tc>/);
+  assert(!xml.includes("\ue005"));
+  const latex = await JSZip.loadAsync(await (await makeLatex([table])).arrayBuffer());
+  const src = await latex.file("main.tex").async("string");
+  assert.match(src,/includegraphics.*figures\/cell-.*units/);
+  assert(!src.includes("\ue005"));
+});
 test("author grids and publisher emblems remain separate from numbered research data", async () => {
   const blocks = [
     block("title","A Short Paper"),
@@ -53,6 +97,19 @@ const paper = [
 async function unpack(blob) {
   return JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
 }
+
+test("invalid XML controls in PDF math and captions cannot corrupt a Word download", async () => {
+  const blocks = [
+    block("equation", "𝑦 = (α\u0003)/(β) + x_(i)\u0003"),
+    block("figure", "", { src: pixel, width: 1, height: 1 }),
+    block("caption", "Fig. 1. Plot\u000b"),
+  ];
+  const xml = await (await unpack(await makeDocx(blocks))).file("word/document.xml").async("string");
+  assert.doesNotMatch(xml, /[\x00-\x08\x0b\x0c\x0e-\x1f]/);
+  assert.match(xml, /𝑦/);
+  assert.match(xml, /Plot\ufffd/);
+  assert.match(xml, /α\ufffd/);
+});
 
 test("numbering is stable between the preview and export, including edited text", () => {
   const labeled = labelBlocks(paper);

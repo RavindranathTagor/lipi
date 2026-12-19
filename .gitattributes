@@ -1,0 +1,14 @@
+*.bst -text
+*.cls -text
+benchmarks/corpus-v1.json -text
+benchmarks/phase3-papers.json -text
+benchmarks/phase3-extra.json -text
+benchmarks/phase3-blind.json -text
+benchmarks/phase3-final.json -text
+benchmarks/equation-papers.json -text
+benchmarks/reader-papers.json -text
+benchmarks/reader-confirmation.json -text
+benchmarks/structure-papers.json -text
+benchmarks/structure-calibration.json -text
+benchmarks/structure-holdout.json -text
+benchmarks/structure-confirmation.json -text

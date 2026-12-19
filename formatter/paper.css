@@ -52,14 +52,34 @@
 .page h2 { font:inherit; text-align:center; font-variant:small-caps; padding:8pt 0 4pt; }
 .page .subheading { text-align:left; font-style:italic; padding:6pt 0 3pt; }
 .page .caption { padding:4pt 0 10pt; font-size:8pt; line-height:10pt; }
+.page .caption.tableLabel { text-align:center; font-variant:var(--ieee-caption); padding:6pt 0 3pt; }
 .page .reference { font-size:8pt; line-height:10pt; text-indent:-15pt; padding:0 0 2.5pt 15pt; }
 .page .equation { text-align:center; padding:6pt 0; }
+.typeset { position:relative; }
+.mathView { display:flex; justify-content:center; align-items:center; gap:6px; min-height:1.4em; pointer-events:none; }
+.mathView math { flex:none; margin:auto; width:max-content; font-family:var(--math-font); }
+.mathView span { white-space:nowrap; }
+.mathInput { position:absolute; inset:0; opacity:0; padding:6pt 0; overflow:hidden; }
+@media screen {
+  /* Keep the hit area steady between clicks, even for tall fractions. */
+  .typeset.editing { display:grid; grid-template-columns:minmax(0,1fr); }
+  .typeset.editing .mathInput { position:static; grid-area:1/1; opacity:1; margin:-6pt 0; }
+  .typeset.editing .mathView { grid-area:1/1; visibility:hidden; }
+}
 .page .figure { text-align:center; padding:6pt 0 4pt; line-height:0; cursor:default; }
 .page .figure img { display:inline-block; max-width:100%; object-fit:contain; }
+/* The column already starts inside the page margin. Leave the caption's
+   own spacing between it and a picture instead of adding both paddings. */
+.page .column > :is(.figure,.tableLabel,.heading,.subheading):first-child,
+.page .tableLabel + .tableImage { padding-top:0; }
+.page .figure:has(+ .caption:not(.tableLabel)) { padding-bottom:0; }
+.page .inlineArt { display:inline-block; position:relative; font-size:0; vertical-align:middle; max-width:100%; text-indent:0; }
+.page .inlineArt img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
 .page .continued { text-indent:0; padding-top:0; }
 .page .more { text-align-last:justify; padding-bottom:0; }
 .page table { border-collapse:collapse; width:100%; font:8pt/1.2 "Times New Roman",Times,serif; table-layout:fixed; text-align:left; }
 .page td { padding:2pt; border:.5pt solid var(--print-ink); vertical-align:top; }
+.page table.dense td { padding:1.5pt; }
 .page tr:first-child { font-weight:bold; }
 .page table.byline { margin:0 auto 8pt; font:italic 9pt/11pt "Times New Roman",Times,serif; text-align:center; }
 .page table.byline tr:first-child { font:normal 11pt/14pt "Times New Roman",Times,serif; }
@@ -124,6 +144,7 @@
 }
 @page { size:A4; margin:0; }
 @media print {
+  .mathInput { display:none; }
   html,body,#workspace,#editor,#viewport,#scale,#pages { margin:0; padding:0; display:block; width:auto; height:auto; overflow:visible; background:var(--print-paper); transform:none !important; }
   #toolbar,#outline,#workspace footer,#mast,dialog { display:none !important; }
   .page { box-shadow:none; break-after:page; break-inside:avoid; print-color-adjust:exact; }

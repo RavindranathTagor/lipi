@@ -2,6 +2,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
+// The dedicated build:api script skips this hook. Honor the equivalent
+// process setting when a host invokes the standard build script instead.
+if (process.env.VITE_LIPI_AI_MODE === 'api') process.exit(0)
+
 const source = 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/'
 const hashes = {
   'config.json': '7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7',

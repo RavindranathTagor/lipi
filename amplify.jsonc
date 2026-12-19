@@ -1,8 +1,9 @@
 {
   "name": "lipi-formatter",
   "deploy": {
-    "install": "npm ci --ignore-scripts",
-    "build": "npm run build",
-    "output_directory": "dist"
-  }
+    "install": "npm ci --include=dev --ignore-scripts --no-audit --no-fund",
+    "build": "npm run build:amplify",
+    "output_directory": ".amplify"
+  },
+  "backend": {}
 }
