@@ -6,11 +6,14 @@ import { dotLoader } from "./dot-loader.js";
 import "@astryxdesign/core/astryx.css";
 import "./paper.css";
 import "./tools.css";
+import "./onboarding.css";
+import { formatted, downloaded, printing, dismissPrompts } from "./onboarding.js";
 import { readManuscript } from "./import.js";
 import { annotate } from "./ai.js";
 import { samplePaper, drawExample } from "./sample.js";
 import { openPaper, closePaper, getPaper, hasEdits } from "./editor.js";
 import { makeDocx, makeLatex } from "./export.js";
+import { recover, saveDraft, discard } from "./draft.js";
 
 const $ = id => document.getElementById(id);
 const icons = {
@@ -43,6 +46,7 @@ let useAI = true;
 let assisted = false;
 function enableOnlineChecks() {
   assisted = true;
+  $("privacyText").parentNode.hidden = false;
   $("privacyText").textContent = "You approve any excerpts shared online.";
   $("aiInfo").querySelector("p").textContent = "AI checks possible headings, equations and tables. You can share selected excerpts with an online AI service or keep them in your browser. If the service is unavailable, Lipi continues in your browser.";
 }
@@ -98,10 +102,10 @@ if (import.meta.env.LIPI_HOSTED) {
     location.hostname === "127.0.0.1" && document.querySelector('meta[name="lipi-assisted"][content="enabled"]')) {
   enableOnlineChecks();
 }
-for (const id of ["tableSubmit","mathSubmit"]) {
+for (const [id,label] of Object.entries({tableSubmit:"Insert table",mathSubmit:"Apply equation",feedbackSubmit:"Send feedback"})) {
   const slot = $(id);
   createRoot(slot).render(createElement(Button, {
-    variant:"primary", size:"md", label:id === "tableSubmit" ? "Insert table" : "Apply equation",
+    variant:"primary", size:"md", label,
     type:"button", onClick:() => slot.closest("form").requestSubmit()
   }));
 }
@@ -109,18 +113,36 @@ const loading = dotLoader($("dotLoader")), saving = dotLoader($("exportLoader"))
 const example = samplePaper();
 drawExample(example);
 
+const closeMenus = [];
 for (const id of ["tools","download"]) {
   const trigger = $(id), menu = $(trigger.getAttribute("aria-controls"));
   const show = open => {
     trigger.setAttribute("aria-expanded",String(open));
     menu.hidden = !open;
   };
+  closeMenus.push(() => show(false));
   trigger.onclick = () => show(menu.hidden);
-  document.addEventListener("click",e => { if (!trigger.contains(e.target)) show(false); });
-  document.addEventListener("focusin",e => { if (!trigger.parentNode.contains(e.target)) show(false); });
+  trigger.onkeydown = e => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      show(true);
+      menu.querySelector("button")?.focus();
+    }
+  };
+  const outside = e => {
+    if (!menu.hidden && !trigger.parentNode.contains(e.target)) show(false);
+  };
+  for (const type of ["pointerdown","click","focusin"]) document.addEventListener(type,outside,true);
+  menu.addEventListener("click",e => {
+    if (e.target.closest("button")) { show(false); trigger.focus(); }
+  },true);
   document.addEventListener("keydown",e => {
-    if (e.key === "Escape" && !menu.hidden) { show(false); trigger.focus(); }
-  });
+    if (e.key === "Escape" && !menu.hidden) {
+      e.preventDefault();
+      show(false);
+      trigger.focus();
+    }
+  },true);
 }
 function about(ai) {
   $("guide").hidden = ai;
@@ -135,23 +157,45 @@ $("about").onclose = () => { illustration?.destroy(); illustration = null; };
 $("help").onclick = () => about(false);
 $("aiHelp").onclick = () => about(true);
 function screen(id) {
+  closeMenus.forEach(close => close());
   if (id !== "busy") loading.stop();
   for (const page of ["home","busy","workspace"]) $(page).hidden = id !== page;
   $("mast").hidden = id === "workspace";
   window.scrollTo(0,0);
 }
 
-let filename, controller, illustration;
-function edit(blocks,name) {
+let filename, controller, illustration, active = false, restoredEdits = false, sample = false;
+function autosave() {
+  const dirty = hasEdits() || restoredEdits;
+  if (!active || (sample && !dirty)) return;
+  saveDraft({filename,blocks:getPaper(),dirty,sample}, saved => {
+    $("pages").dataset.saved = String(saved === true);
+    $("saveState").textContent = saved === null ? "Saving…" : saved ? "Saved in this tab" : "Autosave unavailable. Download a copy.";
+  });
+}
+$("pages").addEventListener("lipi-change",autosave);
+function edit(blocks,name,options = {}) {
+  active = false;
+  restoredEdits = !!options.dirty;
+  sample = !!options.sample;
+  $("saveState").textContent = "";
+  $("editHint").textContent = "Click text to edit or a picture to resize";
+  $("pages").dataset.saved = "false";
+  $("exportError").hidden = true;
   filename = name.replace(/\.(pdf|docx)$/i,"").replace(/[<>:"/\\|?*\x00-\x1F]/g,"_").slice(0,120) || "Paper";
   $("filename").textContent = filename;
   $("filename").title = filename;
   screen("workspace");
   openPaper(blocks);
+  active = true;
+  autosave();
   document.title = filename + " · Lipi";
 }
-$("sample").onclick = $("mobileSample").onclick = () => edit(example,"Sample paper");
+$("sample").onclick = $("mobileSample").onclick = () => edit(example,"Sample paper",{sample:true});
 function home(message) {
+  dismissPrompts();
+  active = false;
+  discard();
   controller?.abort();
   controller = null;
   closePaper();
@@ -162,7 +206,7 @@ function home(message) {
   $("choose").focus({preventScroll:true});
 }
 $("back").onclick = () => {
-  if (hasEdits()) { $("leave").returnValue = ""; $("leave").showModal(); }
+  if (hasEdits() || restoredEdits) { $("leave").returnValue = ""; $("leave").showModal(); }
   else home();
 };
 $("leave").onclose = () => { if ($("leave").returnValue === "leave") home(); };
@@ -189,13 +233,16 @@ async function format(file) {
     await tick();
     const rows = await readManuscript(file,(n,t) => progress(n * .59,t));
     if (signal.aborted) return;
-    const result = useAI ? await annotate(rows,n => progress(60 + n*.32,"Checking paper structure"),signal,assisted ? askToShare : undefined) : {blocks:rows};
+    const result = useAI ? await annotate(rows,n => progress(60 + n*.32,
+      n >= 5 && n <= 50 ? "Loading AI support files" : "Checking paper structure"),
+      signal,assisted ? askToShare : undefined) : {blocks:rows};
     if (signal.aborted) return;
     progress(96,"Laying out A4 pages");
     await tick();
     if (signal.aborted) return;
     edit(result.blocks,file.name);
     controller = null;
+    formatted();
   } catch (e) {
     if (!signal.aborted) home(e.message || "Could not open this file. Try another draft.");
   }
@@ -214,28 +261,53 @@ window.addEventListener("drop",e => {
   if (!$("home").hidden) format(e.dataTransfer.files[0]);
 });
 async function download(generate,extension) {
-  const data = getPaper();
-  const name = filename;
-  $("download").disabled = true;
-  $("exportLoader").hidden = false;
-  saving.play("thinking");
-  $("editHint").textContent = "Preparing download…";
+  let ready = false;
   try {
-    const blob = await generate(data);
+    $("exportError").hidden = true;
+    $("download").disabled = $("back").disabled = true;
+    $("exportLoader").hidden = false;
+    saving.play("thinking");
+    $("editHint").textContent = "Preparing download…";
+    const blob = await generate(getPaper(),{wideAbstract:!!$("pages").querySelector(".front .abstract")});
+    if (!blob?.size) throw Error("The export was empty.");
     const link = document.createElement("a");
-    link.download = name + " - IEEE." + extension;
+    link.download = filename + " - IEEE." + extension;
     link.href = URL.createObjectURL(blob);
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href),60000);
+    link.hidden = true;
+    document.body.append(link);
+    try {
+      let click;
+      link.addEventListener("click",event => { click = event; },{once:true});
+      link.click();
+      if (!click || click.defaultPrevented) throw Error("Check browser download permissions and try again.");
+    }
+    finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href),60000);
+    }
     $("editHint").textContent = "Download ready";
+    ready = true;
   } catch (e) {
-    $("editHint").textContent = e.message || "Could not export this paper.";
+    $("editHint").textContent = "Download failed";
+    $("exportError").hidden = false;
+    $("exportError").textContent = "Could not create the " + extension.toUpperCase() + " file. " +
+      (e?.message || "Try again or choose another format.");
   } finally {
-    saving.stop();
+    $("download").disabled = $("back").disabled = false;
     $("exportLoader").hidden = true;
-    $("download").disabled = false;
+    saving.stop();
+    $("download").focus();
   }
+  if (ready) downloaded();
 }
 $("word").onclick = () => download(makeDocx,"docx");
 $("tex").onclick = () => download(makeLatex,"zip");
-$("pdf").onclick = () => window.print();
+$("pdf").onclick = printing;
+
+recover().then(draft => {
+  if (!draft || controller || active) return;
+  try {
+    edit(draft.blocks,draft.filename,draft);
+    $("editHint").textContent = "Draft restored";
+  } catch { home("This draft could not be restored. Reopen the original file."); }
+});

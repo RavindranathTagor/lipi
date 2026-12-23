@@ -8,18 +8,18 @@ export function displayParts(block) {
 
 // Use a native math run only while that precise span still matches. Edits to
 // a formula or to the text before it must never resurrect an old expression.
-export function inlineParts(text, spans, offset = 0) {
-  if (!spans?.length) return [text];
+export function inlineParts(text, spans, offset = 0, render = value => [value]) {
+  if (!spans?.length) return render(text,offset);
   const parts = [];
   let cursor = 0;
   for (const { start, expression, parts: math } of spans) {
     const at = start - offset;
     if (at < cursor || !text.startsWith(expression, at)) continue;
-    if (at > cursor) parts.push(text.slice(cursor, at));
+    if (at > cursor) parts.push(...render(text.slice(cursor, at),offset+cursor));
     parts.push(math);
     cursor = at + expression.length;
   }
-  if (cursor < text.length) parts.push(text.slice(cursor));
+  if (cursor < text.length) parts.push(...render(text.slice(cursor),offset+cursor));
   return parts;
 }
 

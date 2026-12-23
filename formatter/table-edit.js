@@ -60,7 +60,7 @@ export function editTable(block, row, col, action) {
 
   const cells = blankGrid(rows, cols);
   const boldCells = block.boldCells && Array.from({length:rows},()=>Array(cols).fill(false));
-  const merges = [], inlineMath = [];
+  const merges = [], inlineMath = [], origins = new Map();
   // Move visible cell origins once, even if a span has many continuation
   // cells. This also normalizes uneven PDF rows before placing the caret.
   for (const line of tableGrid(block)) {
@@ -71,12 +71,14 @@ export function editTable(block, row, col, action) {
       else [c, colSpan] = move(c, colSpan, at, removing);
       if (!rowSpan || !colSpan) continue;
       cells[r][c] = cell.text;
+      if (block.marks) origins.set(cell.row+"-"+cell.col,r+"-"+c);
       if (boldCells) boldCells[r][c] = !!block.boldCells[cell.row]?.[cell.col];
       if (rowSpan > 1 || colSpan > 1) merges.push({ row: r, col: c, rowSpan, colSpan });
       for (const span of cell.inlineMath || []) inlineMath.push({ ...span, row: r, col: c });
     }
   }
   const next = { ...block, cells };
+  if (block.marks) next.marks = block.marks.filter(m => origins.has(m.cell)).map(m => ({...m,cell:origins.get(m.cell)}));
   if (boldCells) next.boldCells = boldCells;
   if (!vertical) delete next.columnWeights;
   if (merges.length) next.merges = merges;

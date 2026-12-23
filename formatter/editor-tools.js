@@ -2,7 +2,7 @@ import { createTable, editTable } from "./table-edit.js";
 import { makeEquation } from "./equation-input.js";
 import { typeset } from "./typeset.js";
 import { equationTag } from "./export.js";
-import { insertBlock, numberInsertions, pictureBlock } from "./insert.js";
+import { insertCaptionedBlock, numberInsertions, pictureBlock } from "./insert.js";
 import { imageWidthMm, maxWidthMm, imageAspectRatio } from "./image-size.js";
 
 const $ = id => document.getElementById(id);
@@ -76,7 +76,11 @@ export function editorTools({root,view,read,point,commit,restore,undo,imageSelec
     const caption = previous?.classList.contains("tableLabel") && (grid || el.closest(".tableImage"));
     const above = (caption && (anchor===table || active.object) ?
       previous.getBoundingClientRect().top : anchor.top) - bar.offsetHeight-12;
-    const y = above >= bounds.top+5 ? above : anchor.bottom+12;
+    const front = el.closest(".page").querySelector(".front:not(:empty)");
+    const headerBottom = front?.getBoundingClientRect().bottom ?? bounds.top;
+    const label = el.closest(".figure")?.nextElementSibling;
+    const below = label?.matches(".caption:not(.tableLabel)") ? label.getBoundingClientRect().bottom : anchor.bottom;
+    const y = above >= Math.max(bounds.top+5,headerBottom) ? above : below+12;
     const top = clamp(y,bounds.top+5,bounds.bottom-bar.offsetHeight-5);
     bar.style.left = left+"px";
     bar.style.top = top+"px";
@@ -152,8 +156,14 @@ export function editorTools({root,view,read,point,commit,restore,undo,imageSelec
 
   function remove(index=active.i) {
     const next = read().slice();
-    next.splice(index,1);
-    // Do not remove a neighbouring caption. It may contain original research.
+    const [item] = next.splice(index,1);
+    // Only discard the label we inserted if the author left it untouched.
+    const caption = next.findIndex(b => b.captionFor && b.captionFor === item.id &&
+      b.role === "caption" && b.initialLabel === b.text);
+    if (caption !== -1) {
+      next.splice(caption,1);
+      if (caption < index) index--;
+    }
     let i = Math.min(index,next.length-1);
     if (i<0 || next[i].cells || next[i].src) {
       i = index;
@@ -235,7 +245,7 @@ export function editorTools({root,view,read,point,commit,restore,undo,imageSelec
     return p ? {i:+p.dataset.index,pos:+p.dataset.start+p.textContent.length} : null;
   }
   function insert(block) {
-    const {blocks,at} = insertBlock(read(),insertion,block);
+    const {blocks,at} = insertCaptionedBlock(read(),insertion,block);
     const p = {i:at,pos:0};
     if (block.cells) p.cell = "0-0";
     if (block.src) p.object = true;
@@ -243,21 +253,20 @@ export function editorTools({root,view,read,point,commit,restore,undo,imageSelec
     commit(blocks,p);
   }
   const rows = $("tableRows"), cols = $("tableCols");
-  function paintGrid() {
+  function paintGrid(r = +rows.value, c = +cols.value) {
     for (const tile of $("tablePicker").children)
-      tile.classList.toggle("lit",+tile.dataset.row<=+rows.value && +tile.dataset.col<=+cols.value);
+      tile.classList.toggle("lit",+tile.dataset.row<=r && +tile.dataset.col<=c);
   }
   for (let r=1;r<=6;r++) for (let c=1;c<=8;c++) {
     const tile = document.createElement("span");
     tile.dataset.row = r;
     tile.dataset.col = c;
     tile.title = c+" columns, "+r+" rows";
-    const choose = ()=>{ rows.value=r; cols.value=c; paintGrid(); };
-    tile.onpointerenter = choose;
-    tile.onclick = ()=>{ choose(); $("tableForm").requestSubmit(); };
+    tile.onpointerenter = ()=>paintGrid(r,c);
+    tile.onclick = ()=>{ rows.value=r; cols.value=c; $("tableForm").requestSubmit(); };
     $("tablePicker").append(tile);
   }
-  rows.oninput = cols.oninput = paintGrid;
+  $("tablePicker").onpointerleave = rows.oninput = cols.oninput = ()=>paintGrid();
   $("addTable").onclick = ()=>{
     insertion = target();
     rows.value = cols.value = 3;

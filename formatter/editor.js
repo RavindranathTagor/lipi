@@ -2,6 +2,8 @@ import { paginate } from "./layout.js";
 import { labelBlocks, shiftMath, equationTag } from "./export.js";
 import { editorTools } from "./editor-tools.js";
 import { makeEquation } from "./equation-input.js";
+import { flagsOf, markNames, markedRuns, shiftMarks, sliceMarks, toggleMark } from "./marks.js";
+import { formatReference } from "./readers/references.js";
 
 const $ = id => document.getElementById(id);
 const root = $("pages"), view = $("viewport"), style = $("style");
@@ -17,9 +19,10 @@ for (const [key, value] of Object.entries(styles)) {
   style.add(option);
 }
 
-let blocks = [], past = [], future = [], lastPoint = null, changeTime = 0, composing = false;
+let blocks = [], past = [], future = [], lastPoint = null, typing, caretStyle, composing = false;
 let timer, count, dirty = false, activePage = 1;
 const same = (a,b) => a?.i === b?.i && a?.cell === b?.cell;
+const samePosition = (a,b) => same(a,b) && a?.pos === b?.pos;
 const element = node => node?.nodeType === 1 ? node : node?.parentElement;
 const field = node => element(node)?.closest("[data-index]");
 function point(node, offset) {
@@ -39,6 +42,58 @@ function selection() {
   return a && b ? {a,b} : null;
 }
 
+// Read rich text from the manuscript, not the browser's transient editing
+// state. A selection may cross multiple fragments of one paragraph.
+function selectedText({a,b}) {
+  return Array.from({length:b.i-a.i+1},(_,n) => {
+    const p = {i:a.i+n, cell:a.cell};
+    const text = value(p), marks = blocks[p.i].marks;
+    const start = p.i === a.i ? a.pos : 0, end = p.i === b.i ? b.pos : text.length;
+    return {p,text,marks,start,end};
+  }).filter(part => part.end > part.start);
+}
+function currentFlags(p) {
+  if (samePosition(caretStyle?.point,p)) return caretStyle.flags;
+  const pos = Math.max(0,p.pos-1);
+  return flagsOf(blocks[p.i]?.marks?.find(m => m.cell === p.cell && m.start <= pos && m.end > pos));
+}
+function formatState(sel) {
+  const {a,b} = sel || {};
+  const allowed = !!a && a.i <= b.i && (!a.cell && !b.cell || same(a,b)) &&
+    !blocks.slice(a.i,b.i+1).some(block => block.src || block.role === "equation" || block.cells && !a.cell);
+  const runs = !allowed ? [] : samePosition(a,b) ? [currentFlags(a)] :
+    selectedText(sel).flatMap(({p,text,marks,start,end}) => markedRuns(text.slice(start,end),marks,start,p.cell));
+  const flags = {};
+  for (const name of markNames) {
+    flags[name] = runs.length > 0 && runs.every(run => run[name]);
+    $(name).disabled = !runs.length;
+    $(name).setAttribute("aria-pressed",String(flags[name]));
+  }
+  return runs.length ? flags : null;
+}
+function applyFormat(name) {
+  const sel = selection(), flags = formatState(sel);
+  if (!flags || !contiguous(sel.a,sel.b)) return;
+  const {a,b} = sel;
+  typing = null;
+  if (samePosition(a,b)) {
+    caretStyle = {point:a, flags:{...flags,[name]:!flags[name]}};
+    restore(a);
+    return;
+  }
+  const next = blocks.slice();
+  for (const {p,text,marks,start,end} of selectedText(sel)) {
+    const changed = toggleMark(text,marks,start,end,name,p.cell,!flags[name]);
+    next[p.i] = {...blocks[p.i], marks:changed};
+  }
+  try { commit(next,a,b); }
+  catch (error) { $("editHint").textContent = error.message; }
+}
+for (const name of markNames) {
+  $(name).onmousedown = e => e.preventDefault();
+  $(name).onclick = () => applyFormat(name);
+}
+
 function showStyle(p) {
   if (!p || !blocks[p.i]) return;
   lastPoint = p;
@@ -46,6 +101,7 @@ function showStyle(p) {
   style.value = p.object ? "paragraph" : role;
   style.disabled = !!p.cell || !!p.object;
   tools.select(p);
+  formatState(selection());
   // A title or author is a full-width field, always preceding the columns.
   const inFront = blocks.slice(0,p.i).every(b => ["title","author","affiliation","byline"].includes(b.role));
   for (const type of ["title","author","affiliation"]) {
@@ -62,7 +118,8 @@ function activeMath(el) {
 }
 document.addEventListener("selectionchange", () => {
   if (document.querySelector("dialog[open]") || document.activeElement.closest("#imageBar,#tableBar")) return;
-  const p = selection()?.a;
+  const sel = selection(), p = sel?.a;
+  if (caretStyle && (!samePosition(caretStyle.point,p) || !samePosition(p,sel?.b))) caretStyle = null;
   const inline = root.querySelector(".inlineFormula.editing");
   if (inline && !inline.contains(window.getSelection().anchorNode)) {
     inline.classList.remove("editing");
@@ -70,7 +127,10 @@ document.addEventListener("selectionchange", () => {
   }
   activeMath(p && field(window.getSelection().anchorNode));
   if (p && !same(p,lastPoint)) showStyle(p);
-  else if (p) lastPoint = p;
+  else if (p) {
+    lastPoint = p;
+    formatState(sel);
+  }
 });
 
 function locate(p) {
@@ -78,10 +138,14 @@ function locate(p) {
   const el = items.reverse().find(node => node.dataset.cell === p.cell && +node.dataset.start <= p.pos);
   if (!el) return null;
   if (el.classList.contains("mathInput")) activeMath(el);
-  if (el.querySelector(".inlineArt,.inlineFormula")) {
+  if (el.childElementCount) {
     let left = p.pos - +el.dataset.start;
     for (const [i,node] of [...el.childNodes].entries()) {
-      if (left <= node.textContent.length) return node.nodeType === 3 ? [node,left] : [el,i + Number(left > 0)];
+      if (left <= node.textContent.length) {
+        if (node.nodeType === 3) return [node,left];
+        if (node.classList.contains("marked")) return [node.firstChild,left];
+        return [el,i + Number(left > 0)];
+      }
       left -= node.textContent.length;
     }
     return [el,el.childNodes.length];
@@ -118,14 +182,18 @@ function historyState() {
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
 }
-function remember(p, group = false, previous = blocks) {
-  const now = Date.now();
-  if (!group || now-changeTime > 900 || !same(p, past.at(-1)?.point)) {
+function changed() {
+  root.dispatchEvent(new CustomEvent("lipi-change"));
+}
+function remember(p, group, previous = blocks) {
+  // Keep a continuous typing run together, even when the writer pauses
+  // to think. Moving the caret or formatting is an explicit boundary.
+  if (!group || group.kind !== typing?.kind || !samePosition(p,typing.point)) {
     past.push({blocks:previous, point:p});
     if (past.length > 80) past.shift();
   }
   future = [];
-  changeTime = group ? now : 0;
+  typing = group;
   dirty = true;
   historyState();
 }
@@ -134,7 +202,7 @@ function step(from,to) {
   to.push({blocks,point:tools.current()?.object ? tools.current() : selection()?.a ?? lastPoint});
   const state = from.pop();
   blocks = state.blocks;
-  changeTime = 0;
+  typing = caretStyle = null;
   if (!state.point) {
     lastPoint = null;
     tools.clear();
@@ -142,6 +210,7 @@ function step(from,to) {
   }
   refresh(state.point);
   historyState();
+  changed();
 }
 $("undo").onclick = () => step(past,future);
 $("redo").onclick = () => step(future,past);
@@ -154,8 +223,19 @@ style.onchange = () => {
   let text = old.text;
   if (old.role === "heading") text = text.replace(/^[IVXLCDM]+\.\s+/, "");
   if (old.role === "subheading") text = text.replace(/^[A-Z]+\.\s+/, "");
-  blocks = labelBlocks(blocks.map((b,i) => i === p.i ? {...b, role:style.value, text} : b));
+  const updated = {...old, role:style.value, text};
+  if (old.marks) updated.marks = shiftMarks(old.marks,old.text,text);
+  if (old.inlineMath) updated.inlineMath = shiftMath(old.inlineMath,old.text,text);
+  if (style.value === "reference" && !old.inlineMath?.length && !old.inlinePictures?.length) {
+    const reference = formatReference(text);
+    if (reference.text !== text || !updated.marks?.length) {
+      updated.text = reference.text;
+      updated.marks = reference.marks;
+    }
+  }
+  blocks = labelBlocks(blocks.map((b,i) => i === p.i ? updated : b));
   refresh(p);
+  changed();
 };
 
 function outline() {
@@ -246,8 +326,9 @@ function value(p) {
   const [r,c] = p.cell.split("-");
   return blocks[p.i].cells[r][c];
 }
-function change(p, text) {
+function change(p, text, edit) {
   const b = {...blocks[p.i]};
+  if (b.marks?.length || edit?.flags) b.marks = shiftMarks(b.marks,value(p),text,p.cell,edit);
   if (b.inlineMath) b.inlineMath = shiftMath(b.inlineMath, value(p), text, p.cell);
   if (p.cell) {
     const [r,c] = p.cell.split("-");
@@ -316,16 +397,32 @@ function replace(a,b,insert) {
   remember(a);
   const left = value(a).slice(0,a.pos), right = value(b).slice(b.pos);
   const parts = a.cell ? [insert] : insert.split("\n");
-  change(a,left + parts[0] + (parts.length === 1 ? right : ""));
+  const startBlock = blocks[a.i], endBlock = blocks[b.i];
+  const pos = parts.at(-1).length + (parts.length === 1 ? left.length : 0);
+  const flags = samePosition(caretStyle?.point,a) ? caretStyle.flags : undefined;
+  change(a,left + parts[0] + (parts.length === 1 ? right : ""),{start:a.pos,end:b.pos,flags});
   const pictures = blocks.slice(a.i,b.i+1).flatMap(b => b.inlinePictures || []);
   if (pictures.length) blocks[a.i].inlinePictures = pictures;
   const added = parts.slice(1).map((text,j) => ({
     ...(pictures.length ? {inlinePictures:pictures} : {}),
     id:crypto.randomUUID(), role:"paragraph", text:text + (j === parts.length-2 ? right : "")
   }));
+  if ((added.length || a.i !== b.i) && !a.cell) {
+    const first = blocks[a.i], last = added.at(-1) || first;
+    if (startBlock.marks || endBlock.marks) {
+      first.marks = sliceMarks(startBlock.marks,0,a.pos);
+      last.marks = [...(last === first ? first.marks : []), ...sliceMarks(endBlock.marks,b.pos,endBlock.text.length,pos)];
+    }
+    if (startBlock.inlineMath || endBlock.inlineMath) {
+      first.inlineMath = (startBlock.inlineMath || []).filter(m => m.start + m.expression.length <= a.pos);
+      const tail = (endBlock.inlineMath || []).filter(m => m.start >= b.pos).map(m => ({...m,start:pos+m.start-b.pos}));
+      last.inlineMath = [...(last === first ? first.inlineMath : []), ...tail];
+    }
+  }
   blocks.splice(a.i+1,b.i-a.i,...added);
   if (a.i !== b.i) blocks = labelBlocks(blocks);
-  refresh({...a, i:a.i + added.length, pos:parts.at(-1).length + (added.length ? 0 : left.length)});
+  refresh({...a, i:a.i + added.length, pos});
+  changed();
 }
 root.addEventListener("paste", e => {
   e.preventDefault();
@@ -334,6 +431,11 @@ root.addEventListener("paste", e => {
   if (sel && text) replace(sel.a,sel.b,text);
 });
 root.addEventListener("keydown", e => {
+  if (e.key.startsWith("Arrow") || ["Home","End","PageUp","PageDown"].includes(e.key)) typing = null;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    const name = markNames.find(n => n[0] === e.key.toLowerCase());
+    if (name) { e.preventDefault(); applyFormat(name); return; }
+  }
   if ((e.ctrlKey || e.metaKey) && ["z","y"].includes(e.key.toLowerCase())) {
     e.preventDefault();
     if (e.shiftKey || e.key.toLowerCase() === "y") step(future,past);
@@ -341,22 +443,23 @@ root.addEventListener("keydown", e => {
   }
 });
 let pending;
-function commit(next, target) {
+function commit(next, target, end) {
   const prev = blocks;
   const current = tools.current();
   const previousPoint = current?.object ? current : selection()?.a ?? lastPoint;
   // Build the new pages offscreen. An oversized row must not commit half
   // an edit or invalidate the redo stack.
   blocks = next;
-  try { refresh(target); }
+  try { refresh(target,end); }
   catch (error) { blocks = prev; throw error; }
   remember(previousPoint,false,prev);
   pending = null;
+  changed();
 }
 const tools = editorTools({
   root,view,read:()=>blocks, point:()=>selection()?.a ?? lastPoint,
   restore,commit,undo:redo=>redo ? step(future,past) : step(past,future),
-  imageSelected:i=>{lastPoint={i,pos:0,object:true};style.value="paragraph";style.disabled=true;}
+  imageSelected:i=>{lastPoint={i,pos:0,object:true};style.value="paragraph";style.disabled=true;formatState(null);}
 });
 root.addEventListener("beforeinput",e => {
   const type = e.inputType;
@@ -367,7 +470,13 @@ root.addEventListener("beforeinput",e => {
     return;
   }
   const sel = selection();
-  if (!sel || type.startsWith("format") || type === "insertFromDrop") { e.preventDefault(); return; }
+  if (type.startsWith("format")) {
+    e.preventDefault();
+    const name = type.slice(6).toLowerCase();
+    if (markNames.includes(name)) applyFormat(name);
+    return;
+  }
+  if (!sel || type === "insertFromDrop") { e.preventDefault(); return; }
   const {a,b} = sel;
   const el = field(window.getSelection().getRangeAt(0).startContainer);
   const start = +el.dataset.start;
@@ -405,22 +514,28 @@ root.addEventListener("beforeinput",e => {
     e.preventDefault();
     return;
   }
-  pending = {el, a, start, length:el.textContent.length};
+  pending = {el, a, b, start, type, length:el.textContent.length};
 });
 root.addEventListener("input",() => {
   if (!pending) { if (!composing) redraw(); return; }
-  const {el,a,start,length} = pending;
+  const {el,a,b,start,type,length} = pending;
   pending = null;
   if (!root.contains(el)) { redraw(); return; }
   const old = value(a);
   const updated = old.slice(0,start) + el.textContent.replace(/\u00a0/g," ") + old.slice(start+length);
   if (old !== updated) {
-    remember(a,true);
-    change(a,updated);
+    const point = selection()?.a;
+    const flags = samePosition(caretStyle?.point,a) ? caretStyle.flags : undefined;
+    const kind = type.startsWith("delete") ? type : "typing";
+    remember(a,point && {kind,point});
+    change(a,updated,{start:a.pos,end:b.pos,flags});
+    if (flags && point) caretStyle.point = point;
+    changed();
   }
   if (!composing) defer();
 });
 root.addEventListener("pointerdown",e => {
+  typing = null;
   const inline = e.target.closest(".inlineFormula");
   if (inline && e.button === 0 && !inline.classList.contains("editing")) {
     e.preventDefault();
@@ -457,6 +572,8 @@ export function openPaper(input) {
   style.disabled = true;
   manualZoom = false;
   past = []; future = [];
+  typing = caretStyle = pending = null;
+  formatState(null);
   historyState();
   $("zoom").value = view.clientWidth < 825 ? "0" : "1";
   toggleOutline(false);
@@ -472,12 +589,12 @@ export function closePaper() {
   $("outline").replaceChildren();
   count = 0;
   blocks = []; past = []; future = [];
-  pending = lastPoint = null;
+  typing = caretStyle = pending = lastPoint = null;
   dirty = false;
 }
 export function getPaper() { return blocks; }
 export function hasEdits() { return dirty; }
 window.addEventListener("beforeprint",() => { if (blocks.length) redraw(); });
 window.addEventListener("beforeunload", e => {
-  if (dirty) {e.preventDefault();e.returnValue = true;}
+  if (dirty && root.dataset.saved !== "true") {e.preventDefault();e.returnValue = true;}
 });

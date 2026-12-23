@@ -32,7 +32,7 @@
 
   <main id="home">
     <section class="welcome" aria-labelledby="title">
-      <h1 id="title">Your paper,<br>in <em>IEEE format.</em></h1>
+      <h1 id="title">Your paper, <br>in <span>IEEE format.</span></h1>
       <p class="intro">Format your draft and edit it directly on two-column A4 pages.</p>
       <div id="drop">
         <input id="file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
@@ -44,15 +44,21 @@
         <div id="aiToggle"></div>
         <button id="aiHelp" aria-label="About AI formatting" title="About AI formatting"><i data-icon="info"></i></button>
       </div>
-      <p class="privacy"><i data-icon="lock"></i><span id="privacyText">Your paper stays in this browser.</span></p>
+      <p class="privacy" hidden><i data-icon="lock"></i><span id="privacyText"></span></p>
       <button id="mobileSample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
     </section>
-    <aside class="desk" aria-label="IEEE format example">
+    <aside class="desk" aria-label="An unformatted single-column draft becomes a two-column IEEE paper with numbered sections and references">
       <div class="art" aria-hidden="true">
         <div class="paperStack">
+          <div id="original"></div>
           <div id="example"></div>
         </div>
       </div>
+      <div class="demoControls">
+        <span class="demoLabel" aria-hidden="true"><span>Original draft</span><span>IEEE format</span></span>
+        <button type="button" id="pauseDemo" aria-label="Pause example" title="Pause example">Ⅱ</button>
+      </div>
+      <p class="demoPrivacy"><i data-icon="lock"></i>Formatted in your browser. Nothing is uploaded.</p>
       <button id="sample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
     </aside>
   </main>
@@ -76,6 +82,11 @@
         <button id="undo" aria-label="Undo" title="Undo" disabled><i data-icon="undo"></i></button>
         <button id="redo" aria-label="Redo" title="Redo" disabled><i data-icon="redo"></i></button>
         <select id="style" aria-label="Text style" title="Text style" disabled></select>
+        <div class="markTools" role="group" aria-label="Text formatting">
+          <button id="bold" type="button" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+          <button id="italic" type="button" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
+          <button id="underline" type="button" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+        </div>
         <div class="insertTools" role="group" aria-label="Insert">
           <button id="addImage" aria-label="Insert image" title="Insert image"><i data-icon="image"></i><span>Image</span></button>
           <input id="imageFile" type="file" accept="image/png,image/jpeg" hidden>
@@ -96,6 +107,12 @@
         </div>
       </div>
     </header>
+    <div id="exportError" role="alert" hidden></div>
+    <aside id="attribution" aria-labelledby="question" hidden>
+      <strong id="question"></strong>
+      <div id="answers"></div>
+      <button id="skip">Skip</button>
+    </aside>
     <div id="imageFrame" hidden aria-hidden="true">
       <i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
     </div>
@@ -128,9 +145,30 @@
       </div>
     </div>
     <footer>
-      <span id="pageStatus"></span><span id="editHint" role="status">Click text to edit or a picture to resize</span><span>IEEE Conference A4</span>
+      <span id="pageStatus"></span><span id="editHint" role="status">Click text to edit or a picture to resize</span><span id="saveState"></span><span>IEEE Conference A4</span>
     </footer>
   </main>
+
+  <aside id="printResult" class="prompt" hidden aria-label="PDF export">
+    <strong>Did you save the PDF?</strong>
+    <button id="pdfSaved">Yes</button><button id="pdfCancelled">No</button>
+  </aside>
+  <aside id="feedback" class="prompt" hidden role="dialog" aria-labelledby="reviewTitle">
+    <h2 id="reviewTitle">Did Lipi save you time?</h2>
+    <form id="review">
+      <fieldset id="stars" aria-label="Rate Lipi out of five">
+        <label><input type="radio" name="rating" value="1" aria-label="1 star" required><span aria-hidden="true">★</span></label>
+        <label><input type="radio" name="rating" value="2" aria-label="2 stars"><span aria-hidden="true">★</span></label>
+        <label><input type="radio" name="rating" value="3" aria-label="3 stars"><span aria-hidden="true">★</span></label>
+        <label><input type="radio" name="rating" value="4" aria-label="4 stars"><span aria-hidden="true">★</span></label>
+        <label><input type="radio" name="rating" value="5" aria-label="5 stars"><span aria-hidden="true">★</span></label>
+      </fieldset>
+      <input id="feedbackText" placeholder="Anything we should fix?" aria-label="Anything we should fix?" autocomplete="off" maxlength="240">
+      <p>Opens a public GitHub draft. Leave out paper details.</p>
+      <div class="reviewActions"><span id="feedbackSubmit"></span><button type="button" id="notNow">Not now</button></div>
+    </form>
+    <a href="https://github.com/RavindranathTagor/lipi" target="_blank" rel="noopener noreferrer">Star or report an issue on GitHub</a>
+  </aside>
 
   <dialog id="tableDialog" class="insertDialog" aria-labelledby="tableTitle">
     <form id="tableForm">
@@ -164,7 +202,8 @@
       <h3>2. Edit on the page</h3>
       <p>Click to type, drag the corners of a picture to resize it, or insert a table or equation from the toolbar. Click a cell for row and column controls. Double-click a formula to edit it.</p>
       <h3>3. Save a copy</h3>
-      <p>Download Word or LaTeX, or choose Save as PDF in the print window. Use A4, 100% scale and no headers or footers. Edits last until you close this tab or start another paper.</p>
+      <p>Download Word or LaTeX, or choose Save as PDF in the print window. Use A4, 100% scale and no headers or footers. Reload this tab to recover a recent draft. Download a copy before closing the tab or opening another paper.</p>
+      <p>Use the back arrow to clear your draft on a shared device. Large drafts can remain in browser storage until your next visit after 24 hours.</p>
     </section>
     <section id="aiInfo">
       <h3>AI formatting</h3>

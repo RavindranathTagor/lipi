@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { equationTag, imageData, unnumbered } from "../export.js";
 import { hasCustomWidth, imageWidthMm } from "../image-size.js";
 import { displayParts, inlineParts } from "./math.js";
+import { markedRuns } from "../marks.js";
 import { rowGroups, tableGrid } from "../table-grid.js";
 
 // Never insert manuscript text as a TeX command, file name or markup.
@@ -19,6 +20,8 @@ const mathematics = new Map(Object.entries({
   "→": "\\to", "←": "\\leftarrow", "⇒": "\\Rightarrow", "·": "\\cdot",
   "∗": "\\ast", "∧": "\\wedge", "∨": "\\vee", "∅": "\\emptyset", "∩": "\\cap",
   "∪": "\\cup", "∀": "\\forall", "∃": "\\exists", "ℝ": "\\mathbb{R}",
+  "⊂": "\\subset", "⊃": "\\supset", "≪": "\\ll", "≫": "\\gg",
+  "‖": "\\Vert", "◻": "\\square", "⁻": "{}^{-}", "⁺": "{}^{+}",
   "′": "\\prime", "″": "\\prime\\prime", "µ": "\\mu",
   "∮": "\\oint", "∬": "\\iint", "∭": "\\iiint", "∐": "\\coprod", "⋂": "\\bigcap",
   "⋃": "\\bigcup", "⋀": "\\bigwedge", "⋁": "\\bigvee", "⊕": "\\oplus", "⊗": "\\otimes",
@@ -119,9 +122,17 @@ function equation(block) {
   ].join("\n");
 }
 
-function richText({ text, inlineMath }, limit = 32, offset = 0) {
-  return inlineParts(text.slice(offset), inlineMath, offset).map(part =>
-    typeof part === "string" ? tex(part, limit) : "\\(" + mathPart(part) + "\\)").join("");
+function richText({ text, inlineMath, marks }, limit = 32, offset = 0, cell, length) {
+  const parts = inlineParts(text.slice(offset,length === undefined ? undefined : offset+length),
+    inlineMath,offset,(plain,start) => markedRuns(plain,marks,start,cell));
+  return parts.map(part => {
+    if (Array.isArray(part)) return "\\(" + mathPart(part) + "\\)";
+    let value = tex(part.text,limit);
+    if (part.bold) value = "\\textbf{" + value + "}";
+    if (part.italic) value = "\\textit{" + value + "}";
+    if (part.underline) value = "\\underline{" + value + "}";
+    return value;
+  }).join("");
 }
 
 function caption(block, table) {
@@ -148,6 +159,7 @@ function table(block, title) {
   const env = columns > 5 ? "table*" : "table";
   const wrap = Math.max(3, Math.floor((columns > 5 ? 78 : 38) / columns));
   const body = [];
+  const rule = block.userTable ? "" : "|";
   // Break long tables between rows so each float has a chance to fit a page.
   let budget = 0;
   const rows = tableGrid(block);
@@ -162,13 +174,13 @@ function table(block, title) {
       body.push("\\begin{" + env + "}[!htbp]\\centering\\footnotesize",
         "\\setlength{\\tabcolsep}{2pt}",
         group[0] === rows[0] ? caption(title, true) : "",
-        "\\begin{tabularx}{\\linewidth}{|*{" + columns + "}{>{\\raggedright\\arraybackslash}X|}}\\hline");
+        "\\begin{tabularx}{\\linewidth}{" + rule + "*{" + columns + "}{>{\\raggedright\\arraybackslash}X" + rule + "}}\\hline");
     }
     budget += estimated;
     for (const row of group) {
       const fields = row.map(entry => {
         const { row, col, rowSpan, colSpan } = entry;
-        const value = richText(entry, wrap * colSpan);
+        const value = richText({...entry,marks:block.marks}, wrap * colSpan,0,row+"-"+col);
         let cell = row === 0 || block.boldCells?.[row]?.[col] ? "\\textbf{" + value + "}" : "{" + value + "}";
         if (rowSpan > 1) cell = "\\multirow{" + rowSpan + "}{=}{\\raggedright " + cell + "}";
         if (colSpan === 1) return cell;
@@ -180,7 +192,9 @@ function table(block, title) {
         return "\\multicolumn{" + colSpan + "}{" + (col ? "" : "|") +
           ">{\\raggedright\\arraybackslash}p{" + width + "}|}{" + cell + "}";
       });
-      body.push(fields.join(" & ") + " \\\\ " + bottomRule(rows[row[0].row + 1], columns));
+      const index = row[0].row;
+      const end = block.userTable && index && rows[index + 1] ? "" : bottomRule(rows[index + 1], columns);
+      body.push(fields.join(" & ") + " \\\\ " + end);
     }
   }
   body.push("\\end{tabularx}", "\\end{" + env + "}");
@@ -215,17 +229,26 @@ export async function latex(blocks) {
     if (b.role === "byline") {
       const width = (.96 / b.cells[0].length).toFixed(3);
       const groups = b.cells[0].map((name, i) => "\\parbox[t]{" + width +
-        "\\textwidth}{\\centering " + tex(name) + "\\\\{\\footnotesize\\itshape " +
-        b.cells.slice(1).map(row => tex(row[i])).join("\\\\") + "}}");
+        "\\textwidth}{\\centering " + richText({text:name,marks:b.marks},32,0,"0-"+i) + "\\\\{\\footnotesize\\itshape " +
+        b.cells.slice(1).map((row,j) => richText({text:row[i],marks:b.marks},32,0,(j+1)+"-"+i)).join("\\\\") + "}}");
       return "\\IEEEauthorblockN{" + groups.join("") + "}";
     }
     const cmd = b.role === "author" ? "\\IEEEauthorblockN" : "\\IEEEauthorblockA";
-    return cmd + "{\\parbox[t]{.96\\textwidth}{\\centering " + tex(b.text) + "}}";
+    return cmd + "{\\parbox[t]{.96\\textwidth}{\\centering " + richText(b) + "}}";
   });
   const lines = [
     "\\documentclass[conference,a4paper]{IEEEtran}",
     "\\usepackage{iftex}",
-    "\\ifPDFTeX\\usepackage[T1]{fontenc}\\usepackage[utf8]{inputenc}\\else\\IfFileExists{fontspec.sty}{\\usepackage{fontspec}}{}\\fi",
+    "\\ifPDFTeX\\usepackage[T1]{fontenc}\\usepackage[utf8]{inputenc}\\else\\IfFileExists{fontspec.sty}{\\usepackage{fontspec}",
+    ...(blocks.some(b => /\p{Script=Cyrillic}/u.test(b.text) || b.cells?.some(row =>
+      row.some(cell => /\p{Script=Cyrillic}/u.test(cell)))) ? [
+      "% Compile with XeLaTeX or LuaLaTeX and a font that covers Cyrillic.",
+      "\\IfFontExistsTF{Times New Roman}{\\setmainfont{Times New Roman}}{%",
+      "\\IfFontExistsTF{Liberation Serif}{\\setmainfont{Liberation Serif}}{%",
+      "\\IfFontExistsTF{FreeSerif}{\\setmainfont{FreeSerif}}{%",
+      "\\PackageWarningNoLine{Lipi}{Install a Cyrillic font and set it with setmainfont}}}}",
+    ] : []),
+    "}{}\\fi",
     "\\usepackage{graphicx,amsmath,amssymb,tabularx}",
     ...(blocks.some(b => b.merges?.some(m => m.rowSpan > 1)) ? ["\\usepackage{multirow}"] : []),
     "\\newsavebox{\\LipiExpression}",
@@ -252,15 +275,14 @@ export async function latex(blocks) {
         const offset = cursor;
         cursor += s.length;
         const pic = map.get(s);
-        if (!pic) return inlineParts(s, b.inlineMath, offset).map(part =>
-          typeof part === "string" ? tex(part) : "\\(" + mathPart(part) + "\\)").join("");
+        if (!pic) return richText(b,32,offset,undefined,s.length);
         const {data,type} = imageData(pic);
         const path = "figures/inline-" + i + "-" + s.charCodeAt(0) + "." + type;
         zip.file(path,data);
         return "\\includegraphics[width=" + pic.ptWidth.toFixed(2) + "pt]{" + path + "}";
       }).join("") + "\\par");
     } else if (role === "source") {
-      lines.push("{\\footnotesize\\noindent " + tex(text) + "\\par}");
+      lines.push("{\\footnotesize\\noindent " + richText(b) + "\\par}");
     } else if (role === "emblem") {
       const { data, type } = imageData(b);
       const path = "figures/source-" + i + "." + type;

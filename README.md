@@ -4,9 +4,21 @@ Lipi turns a DOCX or a PDF with selectable text into an editable, two-column A4 
 
 This release contains only the formatter. Other product areas are listed as coming soon.
 
+The landing page compares a single-column draft with a formatted excerpt from the sample. Pause it at any time. With reduced motion enabled the two pages appear side by side. Viewing the example does not load the AI model.
+
+## Recovery and privacy
+
+Reload the same tab to recover a recent paper. Check the save status in the editor footer. Download a permanent copy before closing the tab or starting another paper. The editor uses session storage for small drafts and a tab-specific pointer to IndexedDB for larger drafts. Recovery expires after 24 hours without a save. Leftover large drafts are cleared on a subsequent visit after expiry. On a shared device, use the editor’s back arrow to clear the draft before leaving. If storage is blocked or full, download a copy before reloading.
+
+After a successful import, the optional source and intent questions store only your selections in this browser. After the first export, you can rate the formatter. **Send feedback** opens a GitHub issue draft with your rating and optional comment. You decide whether to post it. Leave manuscript details out of the comment. Lipi cannot see whether a browser download was saved to disk. The prompt follows the file handoff for Word and LaTeX and a confirmation for print-to-PDF.
+
 ## Edit a formatted paper
 
 Click where the new item belongs in the paper. The **Image**, **Table** and **Equation** buttons insert a block at that position. Undo and redo also work on these changes.
+
+Select text and use **B**, **I** or **U** in the toolbar or the corresponding Ctrl or Command shortcut. Styles carry through to Word, LaTeX and print. New figures and tables include editable captions. Short manuscripts balance across the available columns when there is a safe break.
+
+The importer recognizes clearly structured references, simple lists of labeled measurements under a table caption and standalone summations. It preserves ambiguous text instead of guessing missing bibliographic fields, measurements or formulas.
 
 - **Images**. Choose a PNG or JPEG up to 12 MB and 32 megapixels. Select a standalone picture to drag a corner, use the smaller and larger controls, enter a width in millimetres or choose **Fit**. Lipi preserves the aspect ratio and limits a picture to one column and 152 mm in height. The same manual size is used in Word, print and LaTeX.
 - **Tables**. Pick a grid or enter up to 12 columns and 30 rows. Select a cell to add or remove rows and columns. Tab and Shift+Tab move between cells. Tab in the last cell adds a row. The editor adjusts existing merged cells when their rows or columns change.
@@ -71,6 +83,7 @@ npm run build
 npm test
 npm run test:browser
 npm run test:editor
+npm run test:issues
 npm run test:pagination
 npm run test:assisted
 npm run build:api

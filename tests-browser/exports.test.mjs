@@ -5,6 +5,55 @@ import { labelBlocks, makeDocx, makeLatex, shiftMath } from "../formatter/export
 
 const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const block = (role, text = "", data = {}) => ({ role, text, ...data });
+test("citation years stay in the source instead of resetting numbering", () => {
+  const paper = ["2023. First", "[2021] Second", "(1998) Third", "[12] Fourth", "Fifth"]
+    .map(text => block("reference",text));
+  const labeled = labelBlocks(paper);
+  assert.deepEqual(labeled.map(b => b.text),[
+    "[1] 2023. First", "[2] [2021] Second", "[3] (1998) Third", "[12] Fourth", "[13] Fifth",
+  ]);
+  assert.deepEqual(labelBlocks(labeled),labeled);
+});
+test("numbered appendix headings do not acquire a second section label", async () => {
+  const blocks = [block("heading","A Appendix"),block("subheading","A.1 Model Architecture")];
+  assert.deepEqual(labelBlocks(blocks),blocks);
+  const zip = await JSZip.loadAsync(await (await makeLatex(blocks)).arrayBuffer());
+  const source = await zip.file("main.tex").async("string");
+  assert(source.includes("\\section*{A Appendix}"));
+  assert(source.includes("\\subsection*{A.1 Model Architecture}"));
+});
+test("LaTeX exports common mathematical operators and a Cyrillic font fallback", async () => {
+  const zip = await JSZip.loadAsync(await (await makeLatex([
+    block("title","Вимірювання"),block("paragraph","a ⊂ b ≪ c ‖ d ◻ e⁻")
+  ])).arrayBuffer());
+  const source = await zip.file("main.tex").async("string");
+  for (const symbol of ["\\subset","\\ll","\\Vert","\\square","{}^{-}","\\setmainfont{Liberation Serif}","Вимірювання"])
+    assert(source.includes(symbol));
+});
+test("text styles survive labeling, math, table cells and both exports", async () => {
+  const blocks = [
+    block("reference","Test x Journal",{
+      inlineMath:[{start:5,expression:"x",parts:["x"]}],
+      marks:[{start:7,end:14,italic:true}]
+    }),
+    block("caption","Table 4: Speed"),
+    block("table","",{userTable:true,cells:[["One","Two"],["Same","Same"]],
+      marks:[{cell:"1-1",start:0,end:4,bold:true,italic:true,underline:true}]}),
+  ];
+  const word = await JSZip.loadAsync(await (await makeDocx(blocks)).arrayBuffer());
+  const xml = await word.file("word/document.xml").async("string");
+  assert.match(xml,/<m:oMath>/);
+  assert.match(xml,/TABLE IV\. Speed/);
+  const styled = xml.match(/<w:r>[\s\S]*?<\/w:r>/g).filter(run=>run.includes("Same"));
+  assert.equal(styled.length,2);
+  assert.doesNotMatch(styled[0],/<w:u\b/);
+  for (const name of ["b","i","u"]) assert(styled[1].includes("<w:"+name));
+  const zip = await JSZip.loadAsync(await (await makeLatex(blocks)).arrayBuffer());
+  const source = await zip.file("main.tex").async("string");
+  assert(source.includes("\\textit{Journal}"));
+  assert(source.includes("\\underline{\\textit{\\textbf{Same}}}"));
+  assert(source.includes("TABLE IV. Speed"));
+});
 test("Word only keeps a figure with its own caption", async () => {
   const figure = block("figure","",{src:pixel,width:1,height:1});
   const doc = await JSZip.loadAsync(await (await makeDocx([

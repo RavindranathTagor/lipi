@@ -47,6 +47,9 @@
 .page .affiliation { font-style:italic; text-align:center; }
 .page .abstract,.page .keywords { text-indent:4.8mm; font-size:9pt; line-height:10.8pt; font-weight:bold; padding-bottom:9pt; }
 .page .keywords { font-style:italic; padding-bottom:6pt; }
+.page .front:has(.abstract) { padding-bottom:0; }
+.page .front :is(.abstract,.keywords) { text-align:justify; }
+.page .front :not(.abstract,.keywords) + .abstract { padding-top:16pt; }
 .page .paragraph { text-indent:3.5mm; }
 /* These are printed IEEE section titles. Preserve their small capitals. */
 .page h2 { font:inherit; text-align:center; font-variant:small-caps; padding:8pt 0 4pt; }
@@ -82,6 +85,12 @@
 .page table.dense td { padding:1.5pt; }
 .page table.measured { text-align:center; }
 .page table.measured td { padding:1pt .5pt; }
+.page table.userTable { border-block:.75pt solid var(--print-ink); text-align:center; }
+.page table.userTable td { border:none; }
+.page table.userTable tr:first-child td { border-bottom:.5pt solid var(--print-ink); }
+@media screen {
+  .page table.userTable td:hover, .page table.userTable td.chosen { background:var(--selection); }
+}
 .page tr:first-child { font-weight:bold; }
 .page table.byline { margin:0 auto 8pt; font:italic 9pt/11pt "Times New Roman",Times,serif; text-align:center; }
 .page table.byline tr:first-child { font:normal 11pt/14pt "Times New Roman",Times,serif; }

@@ -1,8 +1,9 @@
 import {GlobalWorkerOptions, getDocument, OPS, Util} from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import {InputError, roleOf} from './structure.js'
-import {joinGlyphRow} from './pdf-glyphs.js'
+import {authorBoundary, InputError, roleOf} from './structure.js'
+import {attachAuthorMarkers, joinGlyphRow} from './pdf-glyphs.js'
 import {removeFurniture} from './pdf-furniture.js'
+import {filterPublicationMargins, publicationSidebar, recordMasthead} from './sidebar.js'
 import {tableRegions} from './pdf-tables.js'
 import {displayRegions, separateDisplays} from './pdf-displays.js'
 
@@ -39,9 +40,9 @@ function glyphLines(content, viewport) {
     runs.push({x, y, right:x + (vertical ? size : item.width), size, raw:item.str, vertical,
       fontId:item.fontName, bold:/bold|black/i.test(font)})
   }
-  runs.sort(lineOrder)
+  const textRuns = publicationSidebar(runs, viewport.width, viewport.height).sort(lineOrder)
   const rows = []
-  for (const run of runs) {
+  for (const run of textRuns) {
     const last = rows.at(-1)
     // An exponent touches its base horizontally. A differently sized heading
     // in the opposite column can otherwise swallow two nearby lines.
@@ -213,6 +214,7 @@ async function addObjects(page, lines, viewport, {figures,vectors}, budget) {
         ({text,x,y,right,size,vertical,emphasis}))
       result.push({...r, src, role:r.role || 'figure', text:'', width:crop.width, height:crop.height,
         y:r.top, size:0, ...(sourceLines ? {sourceLines} : {})})
+      recordMasthead(result.at(-1), viewport, crop)
     }
     return result.sort(lineOrder)
   } finally {
@@ -238,8 +240,9 @@ function aligned(a,b) {
     Math.abs((v.x + v.right - b[i].x - b[i].right) / 2)) < 6)
 }
 
-function rowContent(lines) {
+function rowContent(lines, front) {
   const rows = groupedRows(lines)
+  if (front) attachAuthorMarkers(rows)
   const out = []
   for (let i=0; i<rows.length; i++) {
     const row = rows[i]
@@ -282,12 +285,13 @@ function columnBands(lines, cut, firstPage, size) {
 }
 
 function paragraphs(lines, page, size) {
-  const contents = rowContent(lines)
+  const contents = rowContent(lines, page===1)
   const blocks = []
   const right = Math.max(...contents.map(s=>s.right))
   const left = Math.min(...contents.map(s=>s.x))
   let prev
-  for (const line of contents) {
+  let front = page===1, afterAuthor = false
+  for (const [index,line] of contents.entries()) {
     const block = blocks.at(-1)
     const role = roleOf(line.text,line)
     const step = prev && line.y - prev.y
@@ -295,7 +299,9 @@ function paragraphs(lines, page, size) {
     line.page = page
     line.center = Math.abs(line.x + line.right - left - right) < line.size * 2
     const titleLine = page === 1 && line.size > size * 1.3 && line.y < 240
-    const join = block && line.text && block.text && step > .45*line.size && step <= 1.65*line.size &&
+    if (index>12 || ['heading','abstract','keywords'].includes(role)) front = false
+    const author = front && index>0 && authorBoundary(line.text,contents[index+1]?.text)
+    const join = !author && !afterAuthor && block && line.text && block.text && step > .45*line.size && step <= 1.65*line.size &&
       Math.abs(line.size - prev.size) < line.size * .16 &&
       !list.test(line.text) && !ref.test(line.text) &&
       (role === 'paragraph' || titleLine) &&
@@ -307,6 +313,7 @@ function paragraphs(lines, page, size) {
     if (join) {
       block.text += (prev.text.endsWith('-') && /^\p{Ll}/u.test(line.text) ? '' : ' ') + line.text
     } else blocks.push({...line})
+    afterAuthor = author
     prev = line
   }
   return blocks
@@ -344,7 +351,7 @@ export async function extract(bytes, progress) {
       } finally { page.cleanup() }
     }
   } finally { await loading.destroy() }
-  const pages = removeFurniture(rawPages)
+  const pages = removeFurniture(filterPublicationMargins(rawPages))
   const size = textSize(pages.flatMap(p=>p.items))
   const blocks = []
   for (const {items:lines,width,page} of pages) {

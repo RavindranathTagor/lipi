@@ -26,6 +26,11 @@ function wave() {
 }
 
 export function samplePaper() {
+  function book(authors,title,publication) {
+    const start = authors.length + 2;
+    return {role:"reference",text:authors + ", " + title + ". " + publication + ".",
+      marks:[{start,end:start+title.length,italic:true}]};
+  }
   const rows = [
     ["title", "Visualizing the Motion of a Wave Packet"],
     ["author", "Anika Rao and Ellis Hart"],
@@ -33,7 +38,7 @@ export function samplePaper() {
     ["abstract", "This paper illustrates how the shape of a traveling wave changes with its envelope. We use a short numerical example to distinguish the motion of the carrier from that of the pulse. Successive traces reveal both changes in phase and the local amplitude."],
     ["keywords", "wave packets, visualization, phase velocity"],
     ["heading", "Introduction"],
-    ["paragraph", "Waves carry information through space. A single sinusoid is useful for studying a frequency, but a localized signal offers a better picture of how a disturbance moves. We represent that signal as a set of oscillations within a smooth envelope."],
+    ["paragraph", "Waves carry information through space. A single sinusoid is useful for studying a frequency [1], but a localized signal offers a better picture of how a disturbance moves [2]. We represent that signal as a set of oscillations within a smooth envelope."],
     ["paragraph", "Consider a pulse centered at the origin. The displacement is greatest near the center, while the edges approach zero. At each step we record the displacement along the same horizontal axis. The resulting family of curves can be read as a sequence in time."],
     ["heading", "Method"],
     ["paragraph", "We sample the signal on a regular grid and apply a Gaussian envelope. The phase is advanced in equal steps. The sampling interval is held constant, so the visible distance between successive peaks is comparable throughout the plot."],
@@ -49,19 +54,32 @@ export function samplePaper() {
     ["heading", "Conclusion"],
     ["paragraph", "A sequence of displaced curves provides a compact view of phase and amplitude. The plot makes the motion of individual crests visible while preserving a common coordinate system for the full signal."],
     ["heading", "Acknowledgment"],
-    ["paragraph", "This fictional manuscript demonstrates the editing and export features of Lipi. Its illustration is generated from a mathematical function."]
+    ["paragraph", "This fictional manuscript demonstrates the editing and export features of Lipi. Its illustration is generated from a mathematical function."],
+    ["heading","References"],
+    book("A. P. French","Vibrations and Waves","CRC Press, 1971"),
+    book("D. Fleisch and L. Kinnaman","A Student’s Guide to Waves","Cambridge University Press, 2015")
   ];
   return labelBlocks(rows.map((r,i) => ({id:"b" + i, ...(Array.isArray(r) ? {role:r[0], text:r[1]} : r)})));
 }
 
 export function drawExample(blocks) {
   const sheet = document.getElementById("example");
+  const draft = document.getElementById("original");
   const columns = document.createElement("div");
+  let bodyShown = false;
   for (const {role, text, src} of blocks) {
+    // The two miniature pages use the same excerpt from the editable sample.
+    if (role === "heading") bodyShown = false;
+    if (role === "subheading" || role === "paragraph" && bodyShown) continue;
+    if (text === "Acknowledgment") { bodyShown = true; continue; }
+    if (role === "paragraph") bodyShown = true;
     const el = document.createElement(src ? "img" : role === "heading" ? "h2" : "div");
     el.className = role;
     if (src) { el.src = src; el.alt = ""; }
     else el.textContent = text;
+    const raw = el.cloneNode(true);
+    if (!src) raw.textContent = text.replace(/^([IVX]+\. |\[\d+\] |Abstract—|Keywords—)/,"");
+    draft.append(raw);
     if (["title","author","affiliation"].includes(role)) sheet.append(el);
     else columns.append(el);
   }

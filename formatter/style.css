@@ -57,7 +57,7 @@ i[data-icon] svg { width:100%; height:100%; stroke:currentColor; stroke-width:1.
   font:normal clamp(52px,5.4vw,85px)/1.045 var(--display);
   letter-spacing:-.052em; color:var(--ink);
 }
-.welcome h1 em { color:var(--accent); font-weight:400; }
+.welcome h1 span { color:var(--accent); }
 .intro { font-size:clamp(17px,1.32vw,20px); line-height:1.55; margin:23px 0 31px; color:var(--muted); max-width:43ch; text-wrap:pretty; }
 #drop {
   display:grid; gap:14px; justify-items:center; align-content:center; min-height:172px;

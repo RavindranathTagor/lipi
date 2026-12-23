@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import {clean, InputError, roleOf} from './structure.js'
+import {authorBoundary, clean, InputError, roleOf} from './structure.js'
 import {equationTag} from '../export.js'
 import {inlineParts} from '../exports/math.js'
 import {tableGrid} from '../table-grid.js'
@@ -179,7 +179,8 @@ function linear(node, depth = 0, equations) {
     case 'del': case 'moveFrom': case 'instrText': case 'Fallback':
     case 'pPr': case 'rPr': case 'tblPr': case 'tcPr': return ''
     case 't': return node.textContent
-    case 'tab': case 'br': case 'cr': return ' '
+    case 'tab': return ' '
+    case 'br': case 'cr': return '\n'
     case 'noBreakHyphen': return '‑'
     case 'r': {
       const text = join()
@@ -206,7 +207,7 @@ function readText(node) {
   const equations = []
   const raw = linear(node, 0, equations)
   const text = clean(raw)
-  if (!equations.length) return {text}
+  if (!equations.length) return {text, lines: raw.includes('\n') ? raw.split('\n').map(clean).filter(Boolean) : undefined}
   const inlineMath = []
   let cursor = 0
   for (const [i, value] of raw.split('\0').entries()) {
@@ -391,7 +392,7 @@ export async function extract(bytes, progress) {
   }
 
   function paragraph(p) {
-    let {text, inlineMath} = readText(p)
+    let {text, inlineMath, lines} = readText(p)
     if (!text) return null
     const styleId = val(p, 'pPr/pStyle')
     const chain = [p]
@@ -431,7 +432,7 @@ export async function extract(bytes, progress) {
     else if (/^author(?:s| names?)?$/i.test(name)) role = 'author'
     else if (/^affiliation/i.test(name)) role = 'affiliation'
     else if (/^equation/i.test(name) || descendants(p, 'oMathPara').length || math) role = 'equation'
-    return {text, role, ...(math ? {math} : inlineMath?.length ? {inlineMath} : {}),
+    return {text, role, ...(lines?.length>1 ? {lines} : {}), ...(math ? {math} : inlineMath?.length ? {inlineMath} : {}),
       size, bold: firstBold || enabled(child(child(styles.get(styleId), 'rPr'), 'b')),
       center: property('pPr/jc') === 'center', list: !!marker,
       level: level >= 0 && level < 9 ? level : undefined,
@@ -540,7 +541,15 @@ export async function extract(bytes, progress) {
           row.role = row.caption || roleOf(row.text) === 'caption' ? 'caption' : 'paragraph'
           row.bold = false
         }
-        if (row) blocks.push(row)
+        // Shift+Enter sometimes separates the entire front matter or even
+        // the whole draft. Leave simple wrapped prose and styled runs alone.
+        if (row?.lines && !row.inlinePictures && !row.list && !row.caption && !row.reference &&
+            (!row.role || row.role==='title') && row.lines.some((text,i) =>
+              ['heading','abstract','keywords','caption','equation'].includes(roleOf(text)) ||
+              blocks.length<12 && authorBoundary(text,row.lines[i+1]))) {
+          for (const [i,text] of row.lines.entries())
+            blocks.push(i===0 ? {...row,text,lines:undefined} : {text,size:row.size})
+        } else if (row) blocks.push(row)
         blocks.push(...figures)
       } else {
         await walk(n, depth+1)

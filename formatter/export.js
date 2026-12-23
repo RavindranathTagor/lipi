@@ -1,11 +1,12 @@
+import { shiftMarks } from "./marks.js";
 // One label pass for the paper on screen and both editable downloads.
-export const unnumbered = /^(?:acknowledg(?:e)?ments?|references|bibliography)\s*[:.―–—-]?$/i;
+export const unnumbered = /^(?:(?:acknowledg(?:e)?ments?|references|bibliography)\s*[:.―–—-]?$|(?:[A-Z]\s+)?appendix\b|[A-Z]\.\d+(?:\.\d+)*\s+)/i;
 const sectionPrefix = /^(?:[IVXLCDM]+[.)]|\d{1,3}(?:\.\d+)*[.)]?)\s+/;
 const subsectionPrefix = /^(?:[A-Z][.)]|\d{1,3}(?:\.\d+)+[.)]?)\s+/;
 const opening = /^(?:abstract|summary|key\s*words?|index terms)\b\s*[.:―–—-]?\s*/i;
 export const equationTag = /\s+\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i;
 
-function roman(n) {
+export function roman(n) {
   let result = "";
   for (const [v, mark] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
     [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"],
@@ -66,8 +67,14 @@ export function labelBlocks(blocks) {
     } else if (role === "abstract" || role === "keywords") {
       const label = role === "abstract" ? "Abstract" : "Keywords";
       text = label + "—" + text.trimStart().replace(opening, "");
+    } else if (role === "caption") {
+      text = text.replace(/^table\s+([1-9]\d{0,2})(?:[.:]\s*|\s+|$)/i,
+        (label,n) => "TABLE " + roman(Number(n)) + (label.length < text.length ? ". " : ""));
     } else if (role === "reference") {
-      const label = text.match(/^\s*(?:\[(\d{1,6})\]|\(?(\d{1,4})[.)](?=\s))\s*/);
+      // Year-first citations can begin with "2023." or "[2023]". Keep
+      // the year with the citation so it cannot reset the reference counter.
+      let label = text.match(/^\s*(?:\[(\d{1,6})\]|\(?(\d{1,4})[.)](?=\s))\s*/);
+      if (label && /^(?:18|19|20|21)\d{2}$/.test(label[1] || label[2])) label = null;
       const number = label ? label[1] || label[2] : String(ref + 1);
       ref = Math.max(ref, Number(number));
       text = `[${number}] ${text.slice(label?.[0].length || 0).trimStart()}`;
@@ -77,7 +84,8 @@ export function labelBlocks(blocks) {
       else if (tag && /^\d{1,6}$/.test(tag[1])) eq = Math.max(eq, Number(tag[1]));
     }
     const inlineMath = shiftMath(block.inlineMath, block.text, text);
-    return { ...block, text, ...(inlineMath ? {inlineMath} : {}) };
+    const marks = block.marks && shiftMarks(block.marks, block.text, text);
+    return { ...block, text, ...(inlineMath ? {inlineMath} : {}), ...(marks ? {marks} : {}) };
   });
 }
 
@@ -94,9 +102,9 @@ export function imageData(block) {
   return { data, type };
 }
 
-export async function makeDocx(blocks) {
+export async function makeDocx(blocks,options) {
   const { word } = await import("./exports/word.js");
-  return word(labelBlocks(blocks));
+  return word(labelBlocks(blocks),options);
 }
 
 export async function makeLatex(blocks) {

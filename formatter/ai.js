@@ -1,4 +1,5 @@
 import { possibleHeading } from './heading-candidates.js'
+import { fieldCase } from './readers/casing.js'
 import { scientificExcerpts, applyScientific } from './recovery.js'
 
 function candidates(blocks) {
@@ -23,7 +24,11 @@ export async function annotate(blocks, onProgress, signal, askToShare) {
   function apply(headings) {
     const output = blocks.slice()
     for (const heading of headings) {
-      for (const i of lines.get(heading) || []) output[i] = { ...blocks[i], role: 'heading' }
+      for (const i of lines.get(heading) || []) {
+        const {text,inlineMath,inlinePictures} = blocks[i]
+        const plain = !inlineMath && !inlinePictures && /^[a-z]/.test(text)
+        output[i] = {...blocks[i], role:'heading', text:plain ? fieldCase(text) : text}
+      }
     }
     return { blocks: output, used: true }
   }

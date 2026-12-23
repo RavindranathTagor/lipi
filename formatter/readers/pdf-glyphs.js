@@ -1,5 +1,26 @@
 import {clean} from './structure.js'
 
+// Some PDFs put an ORCID icon between each name and its superscript.
+// Only reconnect a distinct raised row when all markers have a matching
+// name and the next row identifies an affiliation. Never discard markers.
+export function attachAuthorMarkers(rows) {
+  for (let i=1; i<Math.min(10,rows.length-2); i++) {
+    const markers = rows[i], names = rows[i+1], next = rows[i+2]
+    if (markers.length!==names.length || !next.some(line=>
+      /@|\b(?:school|university|department|institute|college|laboratory|affiliation)\b/i.test(line.text))) continue
+    if (!markers.every((mark,k)=>{
+      const name = names[k], gap=mark.x-name.right, height=name.y-mark.y
+      return /^[\d*†‡¶§,]{1,6}$/.test(mark.text) && /\p{L}{2}/u.test(name.text) &&
+        name.text.length<90 && mark.size<name.size*.85 && gap>=-1 && gap<=name.size*1.6 &&
+        height>=name.size*.25 && height<=name.size*.65
+    })) continue
+    const merged = names.map((name,k)=>({...name,right:markers[k].right,
+      text:name.text+markers[k].text.replace(/\d/g,n=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[n])}))
+    rows.splice(i,2,merged)
+  }
+  return rows
+}
+
 // Font size and baseline are local to a text run. A large heading across
 // the gutter must never turn unrelated table values into exponents.
 export function joinGlyphRow(items) {

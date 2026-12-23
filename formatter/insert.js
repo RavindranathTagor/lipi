@@ -1,4 +1,5 @@
-import { equationTag } from "./export.js";
+import { equationTag, roman } from "./export.js";
+import { sliceMarks } from "./marks.js";
 
 const front = new Set(["title","author","byline","affiliation","source","emblem"]);
 
@@ -42,7 +43,8 @@ export function insertBlock(blocks, point, block) {
         const inlineMath = item.inlineMath?.filter(s=>s.start>=start && s.start<end)
           .map(s=>({...s,start:s.start-start}));
         const inlinePictures = item.inlinePictures?.filter(pic=>text.includes(pic.token));
-        return {...item,id:start ? crypto.randomUUID() : item.id,text,inlineMath,inlinePictures};
+        const marks = item.marks && sliceMarks(item.marks,start,end);
+        return {...item,id:start ? crypto.randomUUID() : item.id,text,inlineMath,inlinePictures,marks};
       }
       next.splice(point.i,1,fragment(0,cut),fragment(cut,item.text.length));
     }
@@ -52,6 +54,27 @@ export function insertBlock(blocks, point, block) {
   // A trailing object needs a place where the author can continue writing.
   if (at === next.length-1) next.push({id:crypto.randomUUID(),role:"paragraph",text:""});
   return {blocks:numberInsertions(next),at};
+}
+
+export function insertCaptionedBlock(blocks, point, item) {
+  const table = item.role === "table";
+  const next = insertBlock(blocks,point,table ? {...item,userTable:true} : item);
+  if (!table && item.role !== "figure") return next;
+  // Existing labels may be cited in prose. Reserve those numbers without
+  // changing source captions or inventing descriptions of the new material.
+  const used = new Set();
+  for (const block of blocks) {
+    if (block.role !== "caption") continue;
+    const label = block.text.match(table ? /^(?:tab\.|table)\s*([ivxlcdm]+|\d+)\b/i : /^fig(?:\.|ure)?\s*(\d+)\b/i)?.[1];
+    if (label) used.add(label.toUpperCase());
+  }
+  let n = 1;
+  while (used.has(String(n)) || table && used.has(roman(n))) n++;
+  const text = table ? "TABLE " + roman(n) : "Fig. " + n + ".";
+  const caption = {id:crypto.randomUUID(), role:"caption", text, captionFor:item.id, initialLabel:text};
+  next.blocks.splice(next.at+(table ? 0 : 1),0,caption);
+  if (table) next.at++;
+  return next;
 }
 
 export async function pictureBlock(file) {

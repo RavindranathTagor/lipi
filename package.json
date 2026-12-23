@@ -19,6 +19,7 @@
     "assisted": "node scripts/assisted.mjs",
     "test": "node --test tests-browser/*.test.mjs",
     "test:editor": "node tests-browser/editor-tools.mjs",
+    "test:issues": "node tests-browser/editor-regressions.mjs && node tests-browser/onboarding.mjs && node tests-browser/draft-recovery.mjs",
     "test:pagination": "node tests-browser/pagination.mjs",
     "test:api": "node tests-browser/hosted-browser.mjs && node tests-browser/assisted.mjs --api",
     "test:assisted": "node tests-browser/assisted.mjs",

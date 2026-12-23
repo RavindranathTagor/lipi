@@ -9,6 +9,7 @@ import { equationTag, imageData } from "../export.js";
 import { hasCustomWidth, imageAspectRatio, imageWidthMm } from "../image-size.js";
 import { displayParts, inlineParts } from "./math.js";
 import { tableGrid, tableWidths, tableFontPt } from "../table-grid.js";
+import { markedRuns } from "../marks.js";
 
 // Measurements in twips and half points, from the reference A4 conference
 // document used by the desktop engine. Build an empty package for each paper.
@@ -44,9 +45,16 @@ function runs(value, size = 20, options = {}) {
   }));
 }
 
-function textRuns(text, spans, size, options, offset) {
-  return inlineParts(text, spans, offset).flatMap(part => typeof part === "string" ?
-    runs(part, size, options) : [new OfficeMath({ children: part.map(mathPart) })]);
+function textRuns(text, spans, size, options, offset, marks, cell) {
+  const parts = inlineParts(text, spans, offset, (plain,start) => markedRuns(plain,marks,start,cell));
+  return parts.flatMap(part => Array.isArray(part) ?
+    [new OfficeMath({ children: part.map(mathPart) })] :
+    runs(part.text,size,{
+      ...options,
+      ...(part.bold && {bold:true}),
+      ...(part.italic && {italics:true}),
+      ...(part.underline && {underline:{type:"single"}}),
+    }));
 }
 
 // Build only known Office Math elements. In particular, a symbol from the
@@ -100,14 +108,14 @@ function mathPart(part) {
   return part.sub ? new MathSubScript(options) : new MathSuperScript(options);
 }
 
-function pictureRuns(text, pictures, inlineMath, size, options = {}) {
+function pictureRuns(text, pictures, inlineMath, size, options = {}, marks, cell) {
     const map = new Map(pictures.map(p => [p.token,p]));
     let cursor = 0;
     return text.split(/([\ue000-\uf8ff])/g).flatMap(s => {
       const offset = cursor;
       cursor += s.length;
       const pic = map.get(s);
-      if (!pic) return textRuns(s, inlineMath, size, options, offset);
+      if (!pic) return textRuns(s, inlineMath, size, options, offset, marks, cell);
       const { data, type } = imageData(pic);
       return [new ImageRun({type, data, transformation: {
         width: Math.round(pic.ptWidth*4/3), height: Math.round(pic.ptHeight*4/3)
@@ -121,13 +129,13 @@ function paragraph(block) {
   const options = { ...styles[role] || body, widowControl: true };
   let children;
   if (block.inlinePictures?.length) {
-    children = pictureRuns(text, block.inlinePictures, block.inlineMath, sizes[role] || 20);
+    children = pictureRuns(text, block.inlinePictures, block.inlineMath, sizes[role] || 20, {}, block.marks);
   } else if (role === "abstract" || role === "keywords") {
     const label = text.slice(0, text.indexOf("—") + 1);
     children = [
       ...runs(label, 18, { bold: true, italics: true }),
       ...textRuns(text.slice(label.length), block.inlineMath, 18,
-        { bold: true, italics: role === "keywords" }, label.length),
+        { bold: true, italics: role === "keywords" }, label.length, block.marks),
     ];
   } else if (role === "equation" && text.trim()) {
     const mark = text.match(equationTag);
@@ -154,7 +162,7 @@ function paragraph(block) {
     children = textRuns(text, block.inlineMath, sizes[role] || 20, {
       smallCaps: role === "heading" || tableCaption,
       italics: role === "subheading" || role === "affiliation",
-    });
+    },0,block.marks);
   }
   return new Paragraph({ ...options, children });
 }
@@ -169,9 +177,10 @@ function table(block, byline = false) {
   const dxa = size => ({ size, type: WidthType.DXA });
   return new Table({
     width: dxa(total), columnWidths: widths, layout: TableLayoutType.FIXED,
-    ...(byline ? { borders: Object.fromEntries(
+    ...(byline || block.userTable ? { borders: Object.fromEntries(
       ["left","right","bottom","top","insideHorizontal","insideVertical"].map(edge =>
-        [edge,{ style:BorderStyle.NONE,size:0,color:"auto" }])) } : {}),
+        [edge,!byline && ["top","bottom"].includes(edge) ?
+          {style:BorderStyle.SINGLE,size:6,color:"auto"} : { style:BorderStyle.NONE,size:0,color:"auto" }])) } : {}),
     margins: block.columnWeights ? {top:20,bottom:20,left:10,right:10} :
       !byline && count >= 7 ? { top: 30, bottom: 30, left: 30, right: 30 } :
       { top: 40, bottom: 40, left: 48, right: 48 },
@@ -180,14 +189,15 @@ function table(block, byline = false) {
       children: row.map(({ col, colSpan, rowSpan, continuation, text, inlineMath }) => new TableCell({
         width: dxa(widths.slice(col, col + colSpan).reduce((sum, w) => sum + w, 0)),
         columnSpan: colSpan > 1 ? colSpan : undefined,
+        ...(block.userTable && i === 0 && {borders:{bottom:{style:BorderStyle.SINGLE,size:4,color:"auto"}}}),
         verticalMerge: continuation ? VerticalMergeType.CONTINUE : rowSpan > 1 ? VerticalMergeType.RESTART : undefined,
         children: [new Paragraph({
           alignment: center, spacing: { before: 0, after: 0, line: 240 },
-          children: byline ? runs(text,i === 0 ? 22 : 18,{ italics:i > 0 }) :
+          children: byline ? textRuns(text,inlineMath,i === 0 ? 22 : 18,{italics:i>0},0,block.marks,i+"-"+col) :
             block.cellPictures && /[\ue000-\uf8ff]/.test(text) ?
-            pictureRuns(text,block.cellPictures,inlineMath,16,{bold:i===0}) :
+            pictureRuns(text,block.cellPictures,inlineMath,16,{bold:i===0},block.marks,i+"-"+col) :
             textRuns(text, inlineMath, size,
-              { bold: i === 0 || !!block.boldCells?.[i]?.[col] }),
+              { bold: i === 0 || !!block.boldCells?.[i]?.[col] },0,block.marks,i+"-"+col),
         })],
       })),
     })),
@@ -228,7 +238,7 @@ function section(children, columns) {
   };
 }
 
-export function word(blocks) {
+export function word(blocks, {wideAbstract = false} = {}) {
   const front = [], content = [];
   for (const [i, block] of blocks.entries()) {
     if (block.role === "emblem" && block.src) {
@@ -243,7 +253,8 @@ export function word(blocks) {
       content.push(figure(block, paired ? next.text : ""));
     } else if (block.role === "table" && block.cells?.some(row => row.length)) {
       content.push(table(block));
-    } else if (["title", "author", "affiliation", "source"].includes(block.role)) {
+    } else if (["title", "author", "affiliation", "source"].includes(block.role) ||
+      (wideAbstract && !content.length && ["abstract","keywords"].includes(block.role))) {
       front.push(paragraph(block));
     } else {
       content.push(paragraph(block));

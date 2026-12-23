@@ -1,6 +1,7 @@
 import { tableGrid, rowGroups, tableWidths, tableFontPt } from "./table-grid.js";
 import { typeset, fitExpression, inlineFormula } from "./typeset.js";
 import { imageWidthMm, imageAspectRatio } from "./image-size.js";
+import { markedRuns } from "./marks.js";
 
 // Paginate in the same type and physical dimensions used for printing.
 // A fragment stores its offset in the original paragraph, so a page break
@@ -19,15 +20,28 @@ const fields = (el, text, index, start = 0) => {
   return el;
 };
 
-function setText(el, text, {inlinePictures:pictures, inlineMath}) {
-  if (!pictures?.length && !inlineMath?.length) { el.textContent = text; return; }
+function setText(el, text, {inlinePictures:pictures, inlineMath, marks}) {
+  if (!pictures?.length && !inlineMath?.length && !marks?.length) { el.textContent = text; return; }
   el.replaceChildren();
   const map = new Map(pictures?.map(p => [p.token,p]));
-  function append(raw) {
-    if (!map.size) { if (raw) el.append(raw); return; }
+  function append(raw, offset) {
+    let pos = +el.dataset.start + offset;
     for (const value of raw.split(/([\ue000-\uf8ff])/g)) {
+      if (!value) continue;
       const pic = map.get(value);
-      if (!pic) { if (value) el.append(value); continue; }
+      if (!pic) {
+        for (const run of markedRuns(value,marks,pos,el.dataset.cell)) {
+          if (!run.bold && !run.italic && !run.underline) { el.append(run.text); continue; }
+          const span = create("span","marked");
+          if (run.bold) span.style.fontWeight = "bold";
+          if (run.italic) span.style.fontStyle = "italic";
+          if (run.underline) span.style.textDecoration = "underline";
+          span.textContent = run.text;
+          el.append(span);
+        }
+        pos += value.length;
+        continue;
+      }
       const slot = create("span","inlineArt");
       slot.contentEditable = "false";
       slot.setAttribute("aria-label","Source expression");
@@ -38,6 +52,7 @@ function setText(el, text, {inlinePictures:pictures, inlineMath}) {
       img.alt = "";
       slot.append(value,img);
       el.append(slot);
+      pos++;
     }
   }
   let cursor = 0;
@@ -45,11 +60,11 @@ function setText(el, text, {inlinePictures:pictures, inlineMath}) {
     const start = span.start - Number(el.dataset.start);
     if (start < cursor || !text.startsWith(span.expression,start) || !span.parts?.length ||
         span.expression.length > (el.dataset.cell ? 10 : 40)) continue;
-    append(text.slice(cursor,start));
+    append(text.slice(cursor,start),cursor);
     el.append(inlineFormula(span));
     cursor = start + span.expression.length;
   }
-  append(text.slice(cursor));
+  append(text.slice(cursor),cursor);
 }
 
 function fittingLength(el, text, fits, block) {
@@ -76,7 +91,7 @@ function textField(block, index, start = 0) {
   const tail = text.slice(start);
   const el = fields(create(role === "heading" ? "h2" : "div", role + (start ? " continued" : "")), tail, index, start);
   if (role === "caption" && /^tab(?:le\b|\.)/i.test(text)) el.classList.add("tableLabel");
-  if ((block.inlinePictures || block.inlineMath) && tail) setText(el,tail,block);
+  if ((block.inlinePictures || block.inlineMath || block.marks) && tail) setText(el,tail,block);
   return el;
 }
 
@@ -108,7 +123,7 @@ function balanceLastPage(columns, blocks) {
   const used = col => col.lastElementChild ?
     col.lastElementChild.getBoundingClientRect().bottom - col.getBoundingClientRect().top : 0;
   const original = used(left) - used(right);
-  if (original < 40 || used(left) < 120) return;
+  if (original < 32) return;
   const before = [...left.children], after = [...right.children];
   const items = before.concat(after);
   // Rejoin a paragraph that currently crosses the column boundary. Keep
@@ -126,10 +141,10 @@ function balanceLastPage(columns, blocks) {
   let sum = 0, cut = 0, best = original/2, inside;
   for (const [i,el] of items.entries()) {
     const target = half-sum;
-    if (target >= 32 && sizes[i]-target >= 32 && sizes[i] > 90 &&
+    if (target >= 32 && sizes[i]-target >= 32 &&
         el.matches(".paragraph,.reference") && !el.classList.contains("more")) inside = {i,target};
     sum += sizes[i];
-    if (!items[i+1] || el.matches(".heading,.subheading,.tableLabel") ||
+    if (!items[i+1] || el.matches(".heading,.subheading,.tableLabel") || items[i+1].matches(".keywords") ||
         items[i+1].matches(".caption:not(.tableLabel)") ||
         (el.matches(".figure") && items[i+1].matches(".figure"))) continue;
     if (Math.abs(sum-half) < best) {
@@ -261,13 +276,14 @@ export function paginate(root, blocks) {
     }
     if (!fits()) {
       elements.forEach(el=>el.remove());
-      if (block.role === "figure" || block.role === "tableImage") fillBeforeFloat(last+1);
+      // Keep the opening illustration of a section with its heading. Filling
+      // this gap with later prose changes the reading order on small resizes.
       const heading = column.lastElementChild?.matches(".heading,.subheading") ? column.lastElementChild : null;
       if (heading && needed+heading.getBoundingClientRect().height <= area.getBoundingClientRect().height) {
         needed += heading.getBoundingClientRect().height;
         elements.unshift(heading);
         heading.remove();
-      }
+      } else if (block.role === "figure" || block.role === "tableImage") fillBeforeFloat(last+1);
       advance();
       if (head.childElementCount && remaining() < needed) nextPage();
       column.append(...elements);
@@ -283,8 +299,8 @@ export function paginate(root, blocks) {
         const td = fields(tr.insertCell(), text, index);
         td.dataset.cell = row + "-" + col;
         if (blocks[index].boldCells?.[row]?.[col]) td.style.fontWeight = "bold";
-        if (text && (inlineMath || blocks[index].cellPictures && /[\ue000-\uf8ff]/.test(text)))
-          setText(td,text,{inlineMath,inlinePictures:blocks[index].cellPictures});
+        if (text && (inlineMath || blocks[index].marks || blocks[index].cellPictures && /[\ue000-\uf8ff]/.test(text)))
+          setText(td,text,{inlineMath,inlinePictures:blocks[index].cellPictures,marks:blocks[index].marks});
         td.rowSpan = rowSpan;
         td.colSpan = colSpan;
       }
@@ -296,6 +312,7 @@ export function paginate(root, blocks) {
     const dense = block.cells.some(row=>row.length >= 7);
     const startTable = () => {
       const table = create("table", dense ? "data dense" : "data");
+      if (block.userTable) table.classList.add("userTable");
         if (block.columnWeights) {
           table.classList.add("measured");
           table.style.fontSize = tableFontPt(block)+"pt";
@@ -322,7 +339,14 @@ export function paginate(root, blocks) {
           const zoom = td.getBoundingClientRect().width / Math.max(1,td.offsetWidth);
           const scale = available * zoom / Math.max(1,math.getBoundingClientRect().width);
           if (scale < .8) host.replaceWith(host.textContent);
-          else if (scale < 1) host.style.fontSize = (scale-.03) + "em";
+          else {
+            if (scale < 1) host.style.fontSize = (scale-.03) + "em";
+            // Font hinting and MathML operator spacing are nonlinear at
+            // small sizes. Measure the glyphs again in the actual cell.
+            if (math.getBoundingClientRect().width > available*zoom + .1 ||
+                td.scrollWidth > td.clientWidth)
+              host.replaceWith(host.textContent);
+          }
         }
       }
       if (!fits() && (body.rows.length > rows.length || column.childElementCount > 1 || head.childElementCount)) {
@@ -373,7 +397,7 @@ export function paginate(root, blocks) {
         el.alt = "Publisher mark";
         el.draggable = false;
       } else {
-        el = fields(create("div", role), text, index);
+        el = textField(block,index);
       }
       head.append(el);
       if (columns.offsetHeight > 110) return;
@@ -433,6 +457,20 @@ export function paginate(root, blocks) {
       advance();
     } while (start < text.length || !text.length);
   });
-  if (count > 1) balanceLastPage(columns,blocks);
+  const shortPaper = count === 1 && columns.childElementCount === 1;
+  if (shortPaper && column.firstElementChild?.matches(".abstract")) {
+    // Use actual typeset height, including images and tables. The short
+    // paper option is safe only when everything fit a single column first.
+    const intro = [];
+    for (const el of column.children) {
+      if (!el.matches(".abstract,.keywords")) break;
+      intro.push(el);
+    }
+    if (intro.length < column.childElementCount) {
+      head.append(...intro);
+      if (!fits()) column.prepend(...intro);
+    }
+  }
+  if (count > 1 || shortPaper) balanceLastPage(columns,blocks);
   return count;
 }

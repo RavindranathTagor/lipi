@@ -67,7 +67,9 @@ try {
   assert.equal((await ready).status(),200)
   await p.locator('#aiToggle').waitFor({state:'visible'})
   assert(await p.locator('#aiToggle input').isChecked())
-  assert.match(await p.locator('#privacyText').innerText(),/stays in this browser/i)
+  assert(await p.locator('.demoPrivacy').isVisible())
+  assert.equal(await p.locator('.demoPrivacy').innerText(),'Formatted in your browser. Nothing is uploaded.')
+  assert(await p.locator('#privacyText').isHidden())
   assert.deepEqual(models,[],'No model download on landing')
   const buffer=await Packer.toBuffer(new Document({sections:[{children:[
     new Paragraph({heading:HeadingLevel.TITLE,text:"Deployment Verification"}),
