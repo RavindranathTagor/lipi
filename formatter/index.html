@@ -53,7 +53,7 @@
         <p class="demoPrivacy"><i data-icon="lock"></i>Formatted in your browser. Nothing is uploaded.</p>
         <p class="privacy" hidden><span id="privacyText"></span></p>
       </div>
-      <aside class="desk" aria-label="Compare the original draft and formatted IEEE conference paper">
+      <aside class="desk" aria-label="Paper formatting and editing demo">
         <div class="art">
           <div id="original" class="proof">
             <div class="sheet" aria-hidden="true" inert></div>
@@ -63,11 +63,17 @@
             <div class="sheet" aria-hidden="true" inert></div>
             <button class="inspect" data-proof="example" aria-label="Enlarge IEEE paper"><i data-icon="expand"></i></button>
           </div>
+          <div id="film" aria-hidden="true" inert></div>
         </div>
-        <div class="demoControls">
-          <button class="stage" data-view="original">Original draft</button>
+        <div class="demoControls" role="group" aria-label="Demo chapters">
           <button type="button" id="pauseDemo" aria-label="Pause example" title="Pause example"><i data-icon="pause"></i><i data-icon="play" hidden></i></button>
-          <button class="stage" data-view="example">IEEE format</button>
+          <button class="stage" data-view="original" title="Original draft" aria-label="Original draft"><i data-icon="paper"></i><span>Draft</span></button>
+          <button class="stage" data-view="example" title="IEEE format" aria-label="IEEE format"><i data-icon="sample"></i><span>IEEE</span></button>
+          <button class="stage" data-view="write" title="Edit text" aria-label="Edit text"><i data-icon="pen"></i><span>Write</span></button>
+          <button class="stage" data-view="image" title="Insert and resize an image" aria-label="Insert and resize an image"><i data-icon="image"></i><span>Image</span></button>
+          <button class="stage" data-view="table" title="Insert a table" aria-label="Insert a table"><i data-icon="table"></i><span>Table</span></button>
+          <button class="stage" data-view="equation" title="Typeset an equation" aria-label="Typeset an equation"><i data-icon="equation"></i><span>Math</span></button>
+          <button class="stage" data-view="references" title="Edit references" aria-label="Edit references"><i data-icon="help"></i><span>References</span></button>
         </div>
       </aside>
     </section>

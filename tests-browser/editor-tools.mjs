@@ -104,6 +104,9 @@ try {
   await page.click('#tableBar > [data-edit="rowBelow"]');
   await page.keyboard.type("18.2");
   await page.click("#tableOptions");
+  // The delayed pagination pass used to dismiss this menu mid-selection.
+  await page.waitForTimeout(520);
+  assert.equal(await page.getAttribute("#tableOptions","aria-expanded"),"true");
   await page.click('[data-edit="colLeft"]');
   assert.equal(await table.locator("td").count(),12);
   assert.equal(await table.locator("td").nth(6).textContent(),"18.2");

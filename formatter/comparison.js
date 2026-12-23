@@ -1,3 +1,4 @@
+import { editDemo } from "./edit-demo.js";
 import { paginate } from "./layout.js";
 
 const $ = id => document.getElementById(id);
@@ -58,44 +59,86 @@ export function drawExample(blocks) {
   resize.observe($("original"));
   resize.observe($("example"));
   resize.observe(detail);
-  let timer, paused = false, selected = "original";
-  const labels = document.querySelectorAll(".stage");
-  function select(name) {
-    selected = name;
-    stage.dataset.focus = selected;
-    stage.dataset.playing = String(!paused && !motion.matches);
-    labels.forEach(label=>label.setAttribute("aria-pressed",String(label.dataset.view === selected)));
-    clearTimeout(timer);
-    if (motion.matches || paused || document.hidden || $("home").hidden || dialog.open) return;
-    timer = setTimeout(()=>select(selected === "original" ? "example" : "original"),
-      selected === "original" ? 3600 : 8400);
+  render(blocks);
+  const illustrate = editDemo($("film"),blocks);
+  const labels = [...stage.querySelectorAll(".stage")];
+  const pages = [...stage.querySelectorAll(".proof")];
+  const durations = {original:1950,example:2400,write:3860,image:4180,table:3650,equation:3840,references:4180};
+  const chapters = labels.map(button=>button.dataset.view);
+  // A shared chapter link opens a built-in scene without sending any data.
+  const linked = location.hash.slice("#demo-".length);
+  const start = location.hash.startsWith("#demo-") && chapters.includes(linked) ? linked : null;
+  const cycle = [...chapters,"example"];
+  let position = 0;
+  let paused = false, inView = true, frame, last, elapsed = 0;
+  let selected = motion.matches ? "example" : "original";
+
+  function paint() {
+    const ratio = elapsed / durations[selected];
+    stage.style.setProperty("--read",ratio);
+    illustrate(selected,elapsed,motion.matches);
   }
-  function playback(stop) {
-    paused = stop;
-    const name = paused ? "Play example" : "Pause example";
+  function tick(now) {
+    if (last === undefined) last = now;
+    if (now-last >= 30) {
+      elapsed += Math.min(100,now-last);
+      last = now;
+      if (elapsed >= durations[selected]) {
+        select(cycle[(position+1)%cycle.length],(position+1)%cycle.length);
+        return;
+      }
+      paint();
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  function sync() {
+    cancelAnimationFrame(frame);
+    last = undefined;
+    const running = !paused && !motion.matches && inView && !document.hidden && !$("home").hidden && !dialog.open;
+    stage.dataset.playing = String(running);
     pause.querySelector('[data-icon="pause"]').hidden = paused;
     pause.querySelector('[data-icon="play"]').hidden = !paused;
-    pause.title = name;
-    pause.setAttribute("aria-label",name);
-    select(selected);
+    pause.title = paused ? "Play example" : "Pause example";
+    pause.setAttribute("aria-label",pause.title);
+    if (running) frame = requestAnimationFrame(tick);
+  }
+  function select(name,index = chapters.indexOf(name)) {
+    position = index;
+    selected = name;
+    const editing = name !== "original" && name !== "example";
+    elapsed = (motion.matches || paused) && editing ? durations[name]-150 : 0;
+    stage.dataset.focus = name;
+    stage.dataset.editing = String(editing);
+    for (const page of pages) page.inert = editing;
+    labels.forEach(label=>label.setAttribute("aria-pressed",String(label.dataset.view===selected)));
+    paint();
+    sync();
   }
   function inspect(id) {
     detail.replaceChildren(paper(id).firstElementChild.cloneNode(true));
     dialog.querySelectorAll("[data-view]").forEach(button =>
-      button.setAttribute("aria-pressed",String(button.dataset.view === id)));
+      button.setAttribute("aria-pressed",String(button.dataset.view===id)));
     if (!dialog.open) dialog.showModal();
     $("proofScroll").scrollTop = 0;
     select(id);
   }
-  render(blocks);
-  pause.onclick = () => playback(!paused);
-  for (const button of labels) button.onclick = () => { playback(true); select(button.dataset.view); };
-  for (const button of stage.querySelectorAll(".inspect")) button.onclick = () => inspect(button.dataset.proof);
+  pause.onclick = () => { paused = !paused; sync(); };
+  for (const button of labels) button.onclick = () => {
+    const name = button.dataset.view;
+    paused = name === "original" || name === "example";
+    select(name);
+  };
+  for (const button of stage.querySelectorAll(".inspect")) {
+    button.onclick = () => inspect(button.dataset.proof);
+    button.onfocus = () => {
+      if (button.matches(":focus-visible")) { paused = true; select(button.dataset.proof); }
+    };
+  }
   for (const button of dialog.querySelectorAll("[data-view]")) button.onclick = () => inspect(button.dataset.view);
-  dialog.onclose = () => { detail.replaceChildren(); select(selected); };
-  const resume = () => select(motion.matches ? "example" : selected);
-  motion.addEventListener("change",resume);
-  document.addEventListener("visibilitychange",resume);
-  new MutationObserver(resume).observe($("home"),{attributes:true,attributeFilter:["hidden"]});
-  resume();
+  dialog.onclose = () => { detail.replaceChildren(); sync(); };
+  motion.addEventListener("change",()=>select(motion.matches ? "example" : selected));
+  document.addEventListener("visibilitychange",sync);
+  new MutationObserver(sync).observe($("home"),{attributes:true,attributeFilter:["hidden"]});
+  new IntersectionObserver(([entry])=>{ inView = entry.isIntersecting; sync(); }).observe(stage);
+  select(start || selected);
 }

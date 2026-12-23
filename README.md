@@ -4,7 +4,9 @@ Lipi turns a DOCX or a PDF with selectable text into an editable, two-column A4 
 
 This release contains only the formatter. Other product areas are listed as coming soon.
 
-The home page compares a full single-column draft with the same sample typeset in the editor. Select either label to pause the transition, or open a page to enlarge it and edit the sample. Reduced motion keeps both pages still. Viewing the example does not load the AI model.
+The home page compares a full draft with its typeset IEEE page. Five animated close-ups show a sentence revision, inserting and resizing a figure, filling a table, typesetting math and typing a reference. Select a chapter, pause or resume, or select Draft or IEEE to inspect the full pages. **Try sample** opens the editable example. The walkthrough reads the bundled sample without loading AI or saving a draft. With reduced motion enabled, select any chapter to see its finished state.
+
+Link directly to an editing chapter by adding `#demo-write`, `#demo-image`, `#demo-table`, `#demo-equation` or `#demo-references` to the home page address.
 
 ## Recovery and privacy
 

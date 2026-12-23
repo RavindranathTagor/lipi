@@ -1,0 +1,111 @@
+/* The same paper opens into a close-up of a single column. The chapter
+   controls stay in place, even while the manuscript reflows. */
+:root {
+  --film-selection:#b9ddd9;
+  --film-key:#217c70;
+  --film-press:#eff5f2;
+}
+.desk { container-type:inline-size; }
+.art { position:relative; }
+.demoControls { display:flex; gap:4px; align-items:center; margin-top:16px; }
+.demoControls button { position:relative; min-height:36px; color:var(--muted); padding:0; }
+.stage { flex:1; gap:6px; font-size:13px; white-space:nowrap; }
+.stage[data-view="references"] { flex:1.5; }
+.stage [data-icon] { color:inherit; }
+.stage[aria-pressed="true"] { color:var(--ink); background:var(--inset); }
+.stage[aria-pressed="true"] i { color:var(--accent); }
+.stage[aria-pressed="true"]::after {
+  content:""; position:absolute; inset:auto 4px 0; height:2px; background:var(--accent);
+  transform-origin:left; transform:scaleX(var(--read));
+}
+.desk[data-playing="false"] .stage[aria-pressed="true"]::after { transform:none; }
+#pauseDemo { flex:none; width:36px; margin-right:8px; border-radius:50%; border:1px solid var(--rule); }
+#pauseDemo i { width:16px; height:16px; }
+@container (max-width:580px) {
+  .demoControls { gap:0; margin-top:12px; }
+  .demoControls .stage[data-view] { flex:1; font-size:11px; flex-direction:column; gap:2px; min-height:46px; }
+  .demoControls .stage[data-view="references"] { flex:1.55; }
+  #pauseDemo { width:32px; min-height:32px; margin-right:4px; }
+}
+@container (max-width:385px) {
+  .demoControls .stage[data-view] { font-size:10px; }
+}
+@container (max-width:315px) {
+  #pauseDemo { width:28px; min-height:28px; margin-right:4px; }
+  .demoControls .stage[data-view="references"] { flex:1; }
+  .stage[data-view="references"] span { font-size:0; }
+  .stage[data-view="references"] span::before { content:"Refs"; font-size:10px; }
+}
+#film {
+  position:absolute; inset:0; border-radius:10px; overflow:clip;
+  background:var(--surface); box-shadow:var(--page-shadow); pointer-events:none;
+  opacity:0; transform:translateX(12%) scale(.78); transform-origin:80% 40%;
+  transition:opacity .32s, transform .54s var(--ease-sheet);
+}
+.desk[data-editing=true] #film { opacity:1; transform:none; }
+.desk[data-editing=true] .proof { opacity:0; transform:scale(.9); }
+.art .proof { transition:opacity .32s,transform .8s var(--ease-sheet),box-shadow .8s; }
+.clipFrame {
+  position:absolute; left:50%; top:50%; margin:-202px 0 0 -300px; width:600px; height:404px;
+  transform-origin:center; font:25px/1.25 var(--display); color:var(--ink); user-select:none;
+}
+.clipHeader {
+  display:flex; align-items:center; gap:12px; height:64px; padding-inline:28px;
+  border-bottom:1px solid var(--line); font:600 22px/1.2 var(--ui); letter-spacing:-.02em;
+}
+.clipHeader > i { width:28px; height:28px; }
+.clipTools { display:flex; margin-left:auto; gap:20px; color:var(--muted); }
+.clipTools i { width:22px; height:22px; }
+.clipItalic i[data-icon=italic] { color:var(--film-key); box-shadow:0 0 0 6px var(--film-press); background:var(--film-press); }
+.clipBody { height:340px; position:relative; text-align:justify; padding:32px 44px; }
+.clipHeading { text-align:center; font-variant:small-caps; margin-bottom:20px; font-size:26px; }
+.clipCaret { box-shadow:0 0 0 1px var(--film-key); border-left:1px solid var(--film-key); }
+.clipSelection { background:var(--film-selection); }
+.clipIntro { text-indent:28px; text-align:left; }
+.clipPointer {
+  position:absolute; top:0; left:0; width:30px; height:35px; transform-origin:0 0;
+  filter:drop-shadow(0 2px 2px var(--contact));
+}
+.clipPointer::before,.clipPointer::after {
+  content:""; display:block; position:absolute; inset:0; background:var(--surface);
+  clip-path:polygon(0 0,95% 52%,60% 57%,84% 89%,59% 100%,37% 68%,13% 92%);
+}
+.clipPointer::after { background:var(--ink); inset:5px; }
+.clipFile,.clipPlaceholder {
+  position:absolute; display:flex; justify-content:center; gap:12px; align-items:center;
+  left:0; top:0; font:550 22px var(--ui); color:var(--action); border-radius:10px;
+}
+.clipPlaceholder { inset:56px 80px 64px; border:2px dashed var(--rule); background:var(--sheet); }
+.clipFile { background:var(--surface); box-shadow:var(--page-shadow); width:176px; height:60px; border:1px solid var(--line); }
+.clipFile i,.clipPlaceholder i { width:28px; height:28px; }
+.clipPicture { position:absolute; left:0; top:0; }
+.clipPicture::after { content:""; position:absolute; inset:0; border:2px solid var(--film-key); opacity:var(--handles); }
+.clipPlot { display:block; width:100%; }
+.clipHandle {
+  position:absolute; left:-5px; top:-5px; width:12px; height:12px; border:2px solid var(--film-key);
+  background:var(--surface); opacity:var(--handles); z-index:1;
+}
+.clipHandle:nth-of-type(even) { left:auto; right:-5px; }
+.clipHandle:nth-of-type(n+3) { top:auto; bottom:-5px; }
+.clipCaption { position:absolute; inset:0 40px auto; font:20px/1.14 var(--display); }
+.clipPicker { position:absolute; left:140px; top:32px; width:320px; }
+.clipCells { display:grid; grid-template-columns:repeat(8,1fr); }
+.clipCells span { margin:3px; height:34px; border-radius:4px; border:1px solid var(--rule); }
+.clipCells .picked { border-color:var(--film-key); background:var(--film-selection); }
+.clipTally { text-align:center; font:600 22px/1.9 var(--ui); color:var(--action); }
+.clipTableTitle { text-align:center; font-variant:small-caps; font-size:22px; margin-bottom:16px; }
+.clipTable { width:100%; border-collapse:collapse; table-layout:fixed; border-block:2px solid currentColor; font-size:23px; }
+.clipTable td { padding:3px 0; text-align:center; }
+.clipTable tr:first-child { border-bottom:1px solid currentColor; font-weight:bold; }
+.clipInput { position:absolute; inset:60px 48px auto; font:24px var(--ui); }
+.clipSymbols { white-space:pre; text-align:center; font:28px var(--formula); }
+.clipField { border-radius:6px; border:2px solid var(--film-key); margin:24px 0 16px; padding:16px; font:26px var(--mono); }
+.clipApply { display:block; width:max-content; margin-left:auto; padding:12px 20px; border-radius:8px; background:var(--action); color:var(--surface); font:550 20px var(--ui); }
+.clipMath { padding-block:32px; }
+.clipFormula { font-size:30px; text-align:center; margin-block:28px; }
+.clipFormula .mathView span { font-size:24px; }
+.clipBook { padding-left:44px; text-indent:-44px; text-align:left; font-size:24px; line-height:1.32; margin-block:16px; }
+@media (prefers-reduced-motion:reduce) {
+  .desk .stage[aria-pressed=true]::after { transform:none; }
+  .clipCaret { display:none; }
+}

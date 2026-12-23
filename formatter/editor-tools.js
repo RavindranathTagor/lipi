@@ -38,6 +38,14 @@ export function editorTools({root,view,read,point,commit,restore,undo,imageSelec
     tell(hint);
   }
   function select(p, scroll = false) {
+    // Reflow replaces the cell after a typing pause. Keep its open menu
+    // anchored to the replacement instead of interrupting a pending click.
+    if (!menu.hidden && p?.cell && p.i === active?.i && p.cell === active.cell && objectNode()) {
+      active = p;
+      objectNode().classList.add("chosen");
+      position();
+      return;
+    }
     clear();
     if (!p || !read()[p.i]) return;
     if (!(p.object && read()[p.i].src || p.cell && read()[p.i].role==="table")) return;

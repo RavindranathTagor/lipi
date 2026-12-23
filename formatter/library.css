@@ -94,20 +94,6 @@
   .desk[data-focus="example"] #original .sheet,.desk[data-focus="original"] #example .sheet { opacity:.63; }
   .desk[data-focus="original"] #original,.desk[data-focus="example"] #example { box-shadow:var(--page-shadow); }
 }
-.demoControls { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; margin-top:16px; }
-.demoControls button { font-size:14px; min-height:36px; color:var(--muted); justify-self:center; padding-inline:12px; }
-.stage { position:relative; }
-.stage::after { position:absolute; bottom:0; content:""; width:24px; height:2px; background:var(--accent); transform:scaleX(0); transition:transform .5s var(--ease-sheet); }
-.stage[aria-pressed=true] { color:var(--ink); font-weight:600; }
-.stage[aria-pressed=true]::after { transform:scaleX(1); }
-@keyframes readSheet { from { transform:scaleX(0); } to { transform:scaleX(1); } }
-.desk[data-playing=true] .stage[aria-pressed=true]::after {
-  width:calc(100% - 24px); transform-origin:left; animation:readSheet 3.6s linear both;
-}
-.desk[data-playing=true] .stage[data-view=example][aria-pressed=true]::after { animation-duration:8.4s; }
-#pauseDemo { width:36px; padding:0; border-radius:50%; border:1px solid var(--line); }
-#pauseDemo i { width:16px; height:16px; }
-#pauseDemo svg { stroke-width:2.5; }
 #proofDialog {
   background:var(--desk); width:min(224mm,96vw); height:min(330mm,94dvh);
   padding:0; border-radius:12px; overflow:hidden;
@@ -160,7 +146,6 @@
 
 @media (prefers-reduced-motion:reduce) {
   #pauseDemo { display:none; }
-  .demoControls { grid-template-columns:1fr 1fr; }
 }
 @media (max-width:1100px) {
   #mast,#home { width:92%; }
@@ -192,7 +177,6 @@
   .desk { width:min(100%,57svh); order:1; padding-inline:4px; }
   .art { gap:12px; }
   .demoControls { margin-top:8px; }
-  .demoControls button { padding:0 4px; min-height:32px; font-size:13px; }
   #pauseDemo { width:32px; }
   #drop { order:2; margin:0; justify-content:center; gap:8px; width:100%; }
   #drop p { text-align:center; }

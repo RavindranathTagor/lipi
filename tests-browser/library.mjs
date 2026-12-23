@@ -84,6 +84,20 @@ async function checkMobile() {
       assert(button && button.y+button.height<=height+1,id+" clipped at "+width);
     }
     await checkSheet("#example");
+    const bar = page.locator(".demoControls");
+    const positions = () => bar.locator(".stage").evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().x));
+    const start = await positions();
+    for (const name of ["write","image","table","equation","references"]) {
+      await bar.locator('[data-view="'+name+'"]').click();
+      assert.deepEqual(await positions(),start,"chapter buttons moved on "+name);
+      const scene = page.locator('#film [data-scene="'+name+'"]');
+      assert(await scene.isVisible());
+      assert(await scene.locator(".clipBody").evaluate(node=>node.scrollWidth<=node.clientWidth+1 &&
+        node.scrollHeight<=node.clientHeight+1),name+" clipped");
+      assert.equal(await page.locator(".desk").getAttribute("data-playing"),"false");
+    }
+    assert.match(await page.locator(".clipBook").last().textContent(),/Cambridge University Press, 2015/);
+    await bar.locator('[data-view="example"]').click();
   }
   await page.setViewportSize(desktop);
   await page.emulateMedia({reducedMotion:"no-preference"});
@@ -129,6 +143,31 @@ try {
   await page.waitForSelector("#recentEmpty");
   await count(0);
   await checkMobile();
+
+  // A campaign link may open a particular example, never a user document.
+  await page.goto(url.href+"#demo-image");
+  await page.reload();
+  await page.waitForSelector('[data-scene="image"] .clipPlot');
+  await page.waitForFunction(()=>parseFloat(document.querySelector(".clipPicture").style.width)>230);
+  await page.click("#pauseDemo");
+  const width = () => page.locator(".clipPicture").evaluate(img=>img.style.width);
+  const pausedWidth = await width();
+  await page.waitForTimeout(400);
+  assert.equal(await width(),pausedWidth);
+  await page.click("#pauseDemo");
+  await page.waitForSelector('[data-scene="table"] .clipCells .picked');
+  await page.waitForFunction(()=>document.querySelector(".clipTally")?.textContent==="4 × 6");
+  assert.equal(await page.locator(".clipTable td").count(),24);
+  await page.click('.stage[data-view="equation"]');
+  await page.waitForFunction(()=>document.querySelector(".clipField")?.textContent.includes("cos"));
+  assert.equal(await page.locator(".clipFormula math").count(),1);
+  await page.click('.stage[data-view="write"]');
+  await page.waitForFunction(()=>document.querySelector(".clipIntro")?.textContent.includes("carry information"));
+  await page.click('.stage[data-view="references"]');
+  await page.waitForFunction(()=>document.querySelector(".clipBook em") &&
+    document.querySelector(".clipBook:last-child")?.textContent.includes("Cambridge University Press"));
+  await page.waitForSelector('.desk[data-focus="example"]');
+  await count(0);
 
   await page.locator("#aiToggle input").click({force:true});
   const buffer = await Packer.toBuffer(new Document({sections:[{children:[
@@ -179,7 +218,7 @@ try {
   await page.waitForSelector("#recentEmpty");
   await count(0);
   assert.deepEqual(errors,[]);
-  console.log("Passed two-sheet playback, zoom, mobile layout, native Chrome restart, reopen, remove and clear. Column fill:",
+  console.log("Passed two-sheet playback, editing chapters, deep links, pause, zoom, mobile layout, native Chrome restart, reopen, remove and clear. Column fill:",
     fills.map(value=>(value*100).toFixed(1)+"%").join(", "));
 } finally {
   await context?.close();
