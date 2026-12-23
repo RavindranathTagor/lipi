@@ -86,7 +86,7 @@ try {
   assert.equal((pdfText.match(/\/Type\s*\/Page\b/g) || []).length,pages);
   assert.match(pdfText,/\/MediaBox\s*\[0 0 59[45]\.\d+ 84[12]\.\d+/);
   await page.click("#back");
-  await page.click('button[value="leave"]');
+  await page.waitForSelector("#home");
   await page.locator("#aiToggle").waitFor({state:"visible"});
   await page.locator("#aiToggle input").click({force:true});
   assert.equal(await page.locator("#aiToggle input").isChecked(),false);

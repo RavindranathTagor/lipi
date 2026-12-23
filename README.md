@@ -4,13 +4,15 @@ Lipi turns a DOCX or a PDF with selectable text into an editable, two-column A4 
 
 This release contains only the formatter. Other product areas are listed as coming soon.
 
-The landing page compares a single-column draft with a formatted excerpt from the sample. Pause it at any time. With reduced motion enabled the two pages appear side by side. Viewing the example does not load the AI model.
+The home page compares a full single-column draft with the same sample typeset in the editor. Select either label to pause the transition, or open a page to enlarge it and edit the sample. Reduced motion keeps both pages still. Viewing the example does not load the AI model.
 
 ## Recovery and privacy
 
-Reload the same tab to recover a recent paper. Check the save status in the editor footer. Download a permanent copy before closing the tab or starting another paper. The editor uses session storage for small drafts and a tab-specific pointer to IndexedDB for larger drafts. Recovery expires after 24 hours without a save. Leftover large drafts are cleared on a subsequent visit after expiry. On a shared device, use the editor’s back arrow to clear the draft before leaving. If storage is blocked or full, download a copy before reloading.
+**Recently opened** keeps up to 10 editable papers in this browser for 30 days after the last save. The editor stores the contents in IndexedDB. Reload the same tab to recover a draft, or use the back arrow and reopen a saved paper from the home page. Expired copies are removed when Lipi next accesses the list. On shared devices, remove the paper or select **Clear history** before leaving. Other people using this browser profile can open saved papers.
 
-After a successful import, the optional source and intent questions store only your selections in this browser. After the first export, you can rate the formatter. **Send feedback** opens a GitHub issue draft with your rating and optional comment. You decide whether to post it. Leave manuscript details out of the comment. Lipi cannot see whether a browser download was saved to disk. The prompt follows the file handoff for Word and LaTeX and a confirmation for print-to-PDF.
+Check the save status in the editor footer. Private browsing, browser storage limits or clearing site data can prevent recovery. Download a copy for permanent storage. Local history does not sync across devices or website addresses.
+
+After a successful import, the optional source and intent questions store only your selections in this browser. After the first export, you can rate the formatter. **Send feedback** opens a GitHub issue draft with your rating and optional comment. You decide whether to post it. Leave manuscript details out of the comment. Lipi cannot see whether a browser download was saved to disk. The prompt follows the file handoff for PDF, Word and LaTeX or a confirmation after printing.
 
 ## Edit a formatted paper
 
@@ -71,8 +73,9 @@ The service accepts heading indices and structured proposals. The browser checks
 ## Outputs and limits
 
 1. **Word** creates an editable DOCX with A4 page sections, tables, images and supported equations.
-2. **Print or save PDF** uses the browser print dialog. Select A4 at 100% scale with no headers or footers. The paper supplies its own margins.
+2. **Download PDF** creates an A4 file directly in the browser. The exporter and its Times-compatible Tinos fonts load on first use. Regular text is selectable. Equations, source images and unsupported characters can appear as high-resolution artwork.
 3. **LaTeX** downloads a ZIP containing `main.tex` and any extracted figures. Compile with the IEEEtran class installed. Some scripts require a Unicode engine and suitable fonts.
+4. **Print** opens the browser print dialog. Select A4 at 100% scale with no headers or footers. The paper supplies its own margins.
 
 Inputs are limited to 32 MB and 120 PDF pages. Scans require text recognition before import. Editable Word charts may need to be saved as images or a PDF. Dense multi-column layouts, vector illustrations, merged cells, complex equations, author affiliations and bibliography boundaries can be misread. Linear equations are retained if structured conversion is ambiguous. The formatter does not guarantee acceptance by any conference.
 
@@ -84,6 +87,7 @@ npm test
 npm run test:browser
 npm run test:editor
 npm run test:issues
+npm run test:pdf
 npm run test:pagination
 npm run test:assisted
 npm run build:api

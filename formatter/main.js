@@ -7,40 +7,21 @@ import "@astryxdesign/core/astryx.css";
 import "./paper.css";
 import "./tools.css";
 import "./onboarding.css";
+import "./library.css";
+import "./interface.css";
+import { mountIcons } from "./icons.js";
 import { formatted, downloaded, printing, dismissPrompts } from "./onboarding.js";
 import { readManuscript } from "./import.js";
 import { annotate } from "./ai.js";
-import { samplePaper, drawExample } from "./sample.js";
+import { samplePaper } from "./sample.js";
+import { drawExample } from "./comparison.js";
+import { recentLibrary } from "./library.js";
 import { openPaper, closePaper, getPaper, hasEdits } from "./editor.js";
 import { makeDocx, makeLatex } from "./export.js";
-import { recover, saveDraft, discard } from "./draft.js";
+import { recover, saveDraft, discard, flushDraft } from "./draft.js";
 
 const $ = id => document.getElementById(id);
-const icons = {
-  image:"M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 16l5-5 5 5 3-3 5 5M16 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0",
-  table:"M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 9h18M3 14.5h18M9 9v11M15 9v11",
-  equation:"M18 7V4H6l8 8-8 8h12v-3",
-  minus:"M5 12h14", plus:"M5 12h14M12 5v14", more:"M5 12h.3M12 12h.3M19 12h.3",
-  trash:"M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 1 1h10q1 0 1-1l1-14m-9 4v7m4-7v7",
-  down:"M6 9l6 6 6-6", arrow:"M4 12h16m-6-6 6 6-6 6",
-  back:"M20 12H4m6-6-6 6 6 6", check:"m4 12 5 5L20 6",
-  help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9.3 9a2.8 2.8 0 1 1 4 2.6Q12 12 12 14m0 3h.01",
-  info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9h.01",
-  upload:"M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5",
-  download:"M12 3v13m-5-5 5 5 5-5M4 14v5q0 2 2 2h12q2 0 2-2v-5",
-  lock:"M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3",
-  outline:"M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16",
-  undo:"M4 11h10a6 6 0 0 1 6 6v1M9 6l-5 5 5 5",
-  redo:"M20 11H10a6 6 0 0 0-6 6v1M15 6l5 5-5 5", close:"M6 6l12 12M6 18 18 6"
-};
-for (const icon of document.querySelectorAll("[data-icon]")) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("viewBox","0 0 24 24");
-  svg.setAttribute("aria-hidden","true");
-  const path = document.createElementNS(svg.namespaceURI,"path");
-  path.setAttribute("d",icons[icon.dataset.icon]);
-  svg.append(path); icon.append(svg);
-}
+mountIcons();
 
 let useAI = true;
 let assisted = false;
@@ -102,11 +83,11 @@ if (import.meta.env.LIPI_HOSTED) {
     location.hostname === "127.0.0.1" && document.querySelector('meta[name="lipi-assisted"][content="enabled"]')) {
   enableOnlineChecks();
 }
-for (const [id,label] of Object.entries({tableSubmit:"Insert table",mathSubmit:"Apply equation",feedbackSubmit:"Send feedback"})) {
+for (const [id,label] of Object.entries({tableSubmit:"Insert table",mathSubmit:"Apply equation",feedbackSubmit:"Send feedback",confirmRemove:"Remove"})) {
   const slot = $(id);
   createRoot(slot).render(createElement(Button, {
     variant:"primary", size:"md", label,
-    type:"button", onClick:() => slot.closest("form").requestSubmit()
+    type:"button", onClick:() => id === "confirmRemove" ? $("forget").close("remove") : slot.closest("form").requestSubmit()
   }));
 }
 const loading = dotLoader($("dotLoader")), saving = dotLoader($("exportLoader"));
@@ -165,12 +146,14 @@ function screen(id) {
 }
 
 let filename, controller, illustration, active = false, restoredEdits = false, sample = false;
-function autosave() {
+let paperId, formatName;
+function autosave(opening = false) {
   const dirty = hasEdits() || restoredEdits;
   if (!active || (sample && !dirty)) return;
-  saveDraft({filename,blocks:getPaper(),dirty,sample}, saved => {
+  saveDraft({id:paperId,filename,format:formatName,pages:$("pages").childElementCount,
+    blocks:getPaper(),dirty,sample,opening:opening === true}, saved => {
     $("pages").dataset.saved = String(saved === true);
-    $("saveState").textContent = saved === null ? "Saving…" : saved ? "Saved in this tab" : "Autosave unavailable. Download a copy.";
+    $("saveState").textContent = saved === null ? "Saving…" : saved ? "Saved in this browser" : "Couldn’t save. Download a copy.";
   });
 }
 $("pages").addEventListener("lipi-change",autosave);
@@ -178,6 +161,8 @@ function edit(blocks,name,options = {}) {
   active = false;
   restoredEdits = !!options.dirty;
   sample = !!options.sample;
+  paperId = options.id || crypto.randomUUID();
+  formatName = options.format || (sample ? "Sample" : name.match(/\.(pdf|docx)$/i)?.[1].toUpperCase());
   $("saveState").textContent = "";
   $("editHint").textContent = "Click text to edit or a picture to resize";
   $("pages").dataset.saved = "false";
@@ -188,10 +173,16 @@ function edit(blocks,name,options = {}) {
   screen("workspace");
   openPaper(blocks);
   active = true;
-  autosave();
+  autosave(true);
   document.title = filename + " · Lipi";
 }
 $("sample").onclick = $("mobileSample").onclick = () => edit(example,"Sample paper",{sample:true});
+$("editSample").onclick = () => { $("proofDialog").close(); $("sample").click(); };
+const library = recentLibrary(draft => {
+  if (active || controller) return;
+  edit(draft.blocks,draft.filename,draft);
+  $("editHint").textContent = "Reopened from this browser";
+});
 function home(message) {
   dismissPrompts();
   active = false;
@@ -203,10 +194,14 @@ function home(message) {
   $("error").hidden = !message;
   $("error").textContent = message || "";
   screen("home");
+  library.refresh();
   $("choose").focus({preventScroll:true});
 }
-$("back").onclick = () => {
-  if (hasEdits() || restoredEdits) { $("leave").returnValue = ""; $("leave").showModal(); }
+$("back").onclick = async () => {
+  await flushDraft();
+  if ((hasEdits() || restoredEdits) && $("pages").dataset.saved !== "true") {
+    $("leave").returnValue = ""; $("leave").showModal();
+  }
   else home();
 };
 $("leave").onclose = () => { if ($("leave").returnValue === "leave") home(); };
@@ -302,10 +297,15 @@ async function download(generate,extension) {
 }
 $("word").onclick = () => download(makeDocx,"docx");
 $("tex").onclick = () => download(makeLatex,"zip");
-$("pdf").onclick = printing;
+$("pdf").onclick = () => download(async blocks => {
+  const {makePdf} = await import("./exports/pdf.js");
+  return makePdf($("pages"),blocks);
+},"pdf");
+$("print").onclick = printing;
 
 recover().then(draft => {
-  if (!draft || controller || active) return;
+  if (controller || active) return;
+  if (!draft) return library.refresh();
   try {
     edit(draft.blocks,draft.filename,draft);
     $("editHint").textContent = "Draft restored";

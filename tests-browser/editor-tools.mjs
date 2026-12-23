@@ -20,6 +20,30 @@ try {
   });
   await page.goto(origin);
   await page.click("#sample");
+  // Inspect every symbol, including the hidden menus. Each uses a 24-unit
+  // viewBox. A relative move after a page fold can put the glyph off canvas.
+  const symbols = await page.evaluate(() => {
+    const seen = new Set(), bad = [];
+    for (const node of document.querySelectorAll("i[data-icon]")) {
+      const name = node.dataset.icon;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const svg = node.querySelector("svg")?.cloneNode(true);
+      if (!svg || node.getAttribute("aria-hidden") !== "true") { bad.push(name); continue; }
+      svg.style.cssText = "position:fixed;visibility:hidden;width:24px;height:24px";
+      document.body.append(svg);
+      const paths = [...svg.querySelectorAll("path")];
+      if (!paths.length || paths.some(path => {
+        const {x,y,width,height} = path.getBBox();
+        const pad = path.getAttribute("stroke")==="none" ? 0 : Number(path.getAttribute("stroke-width"))/2;
+        return !path.getTotalLength() || Math.min(x,y) < pad-.01 || Math.max(x+width,y+height) > 24.01-pad;
+      })) bad.push(name);
+      svg.remove();
+    }
+    return {count:seen.size,bad};
+  });
+  assert(symbols.count>=30);
+  assert.deepEqual(symbols.bad,[],"all icon paths fit their viewBox");
   const image=page.locator("#pages [data-object]").first();
   const width=async()=>Number(await page.inputValue("#imageWidth"));
   await image.click();
@@ -122,7 +146,7 @@ try {
   await page.click("#clearImage");
   assert.equal(await page.locator("#pages [data-object]").count(),1);
   await page.click("#back");
-  await page.click('button[value="leave"]');
+  await page.waitForSelector("#home");
   const cell=(v,opts={})=>new TableCell({...opts,children:[new Paragraph(v)]});
   const doc=new Document({sections:[{children:[
     new Paragraph("Checking a merged table"),

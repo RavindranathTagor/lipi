@@ -12,14 +12,6 @@ function save(key,value,session = false) {
   catch { /* Private browsing can disable storage. Remember the choice in this page. */ }
 }
 
-$("pauseDemo").onclick = e => {
-  const paused = document.querySelector(".desk").classList.toggle("paused");
-  const name = paused ? "Play example" : "Pause example";
-  e.currentTarget.textContent = paused ? "▶" : "Ⅱ";
-  e.currentTarget.title = name;
-  e.currentTarget.setAttribute("aria-label",name);
-};
-
 const questions = [
   ["source","Where did you hear about Lipi?",["Friend","Instagram","GitHub","College","Search","Other"]],
   ["intent","What are you formatting?",["Journal paper","Conference paper","Thesis","Assignment","Other"]]

@@ -38,7 +38,7 @@ try {
   const stored = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("lipi_draft_v1")));
   const ids = () => page.evaluate(async() => {
     const db = await new Promise((resolve,reject) => {
-      const req = indexedDB.open("lipi-editor",1);
+      const req = indexedDB.open("lipi-editor");
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -68,35 +68,47 @@ try {
   assert.match(await paragraph.textContent(),/Latest edit/);
   assert(await page.locator("#pages img").evaluateAll(imgs=>imgs.some(img=>img.src.length>1000000)));
   assert.deepEqual(await stored(),pointer);
-  // A new window must neither see the paper nor delete the parent's row.
+  // A new window starts at home and does not delete the parent's row.
   const popup = page.waitForEvent("popup");
   await page.evaluate(() => { window.open(location.href,"_blank"); });
   const other = await popup;
   await other.waitForLoadState("load");
+  await other.waitForFunction(()=>sessionStorage.getItem("lipi_draft_v1")===null);
   assert.equal(await other.evaluate(()=>sessionStorage.getItem("lipi_draft_v1")),null);
   await other.close();
   assert.deepEqual(await ids(),[pointer.id]);
   await page.click("#back");
-  await page.click('#leave button[value="leave"]');
   await page.locator("#home").waitFor();
   assert.equal(await stored(),null);
+  assert.deepEqual(await ids(),[pointer.id]);
+  await page.locator("#recentList .openPaper").click();
+  await saved();
+  assert.match(await paragraph.textContent(),/Latest edit/);
+  assert(await page.locator("#pages img").evaluateAll(imgs=>imgs.some(img=>img.src.length>1000000)));
+  assert.deepEqual(await stored(),pointer);
+  await page.click("#back");
+  await page.waitForSelector("#home");
+  await page.locator("#recentList .removePaper").click();
+  await page.click("#confirmRemove button");
+  await page.waitForSelector("#recentEmpty");
   assert.deepEqual(await ids(),[]);
 
   // Race a missing old row against a newer, synchronous small draft.
   const latest = await page.evaluate(async() => {
-    const {saveDraft,discard,recover} = await import("/draft.js");
+    const {saveDraft,discard,recover,clearRecent,openRecent} = await import("/draft.js");
     const key = "lipi_draft_v1";
     sessionStorage.setItem(key,JSON.stringify({id:crypto.randomUUID()}));
     const stale = recover();
     saveDraft({filename:"new",blocks:[{role:"paragraph",text:"Fresh"}]},()=>{});
     await stale;
-    const latest = JSON.parse(sessionStorage.getItem(key));
-    discard();
+    const record = JSON.parse(sessionStorage.getItem(key));
+    const latest = record?.blocks ? record : await openRecent(record?.id);
+    await discard();
+    await clearRecent();
     return latest?.filename;
   });
   assert.equal(latest,"new");
-  // A denied session pointer after a successful IDB write must not leave
-  // private research behind. The editor reports the failure only once.
+  // A denied session pointer must not leave private research behind.
   const result = await page.evaluate(async() => {
     const {saveDraft} = await import("/draft.js");
     const original = Storage.prototype.setItem;
@@ -109,14 +121,14 @@ try {
   assert.equal(result,false);
   assert.equal(await stored(),null);
   assert.deepEqual(await ids(),[]);
-  // Simulate a closed tab: only the orphaned IDB record survives. A later
+  // Simulate a closed tab: only the stored IDB record survives. A later
   // visit must collect expired rows without restoring unrelated manuscripts.
   const expired = await page.evaluate(async() => {
     const {discard,saveDraft} = await import("/draft.js");
     discard();
     const original = Date.now;
     try {
-      Date.now = () => original()-25*60*60*1000;
+      Date.now = () => original()-31*24*60*60*1000;
       const blocks = [{role:"paragraph",text:"y".repeat(1100000)}];
       await new Promise(resolve=>saveDraft({filename:"old",blocks},ok=>{ if (ok !== null) resolve(); }));
       const key = "lipi_draft_v1";
@@ -132,7 +144,7 @@ try {
   assert.deepEqual(await ids(),[]);
   await fresh.close();
   assert.deepEqual(errors,[]);
-  console.log("Passed large image draft, edit/reload, tab isolation, explicit discard, stale reads, expiry and quota cleanup.");
+  console.log("Passed large image edit/reload, tab isolation, recent reopen and delete, stale reads, expiry and quota cleanup.");
 } finally {
   await browser?.close();
   await server.close();

@@ -43,10 +43,12 @@ try {
   await page.locator("#original .title").waitFor({state:"attached"});
   assert(await hidden("attribution") && await hidden("feedback"));
   assert.equal(await page.locator(".demoPrivacy").innerText(),"Formatted in your browser. Nothing is uploaded.");
-  assert.equal(await page.locator("#example").evaluate(el=>getComputedStyle(el).animationDuration),"12s");
+  await page.waitForSelector('.desk[data-focus=example]');
   await click("pauseDemo");
-  assert.equal(await page.locator("#example").evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
+  assert.equal(await page.locator(".desk").getAttribute("data-playing"),"false");
+  assert.equal(await page.locator("#pauseDemo").getAttribute("aria-label"),"Play example");
   await click("pauseDemo");
+  assert.equal(await page.locator(".desk").getAttribute("data-playing"),"true");
   for (const [width,height] of [[1366,800],[390,844],[360,640],[320,568]]) {
     await page.setViewportSize({width,height});
     for (const reducedMotion of ["reduce","no-preference"]) {
@@ -55,7 +57,8 @@ try {
         const box = await page.locator(selector).boundingBox();
         assert(box && box.y+box.height <= height+1,selector+" clipped at "+width);
       }
-      if (reducedMotion==="reduce") assert.equal(await page.locator("#example").evaluate(el=>getComputedStyle(el).animationName),"none");
+      if (reducedMotion==="reduce") assert(await hidden("pauseDemo"));
+      assert(await page.locator(".rawDraft").evaluate(el=>el.scrollHeight<=el.clientHeight));
     }
   }
   await page.setViewportSize({width:1260,height:800});
@@ -93,7 +96,7 @@ try {
     assert(await hidden("downloads"));
   }
   await click("download");
-  await click("pdf");
+  await click("print");
   await click("pdfCancelled");
   assert.equal(await state("feedback_prompt_state"),null);
   const source = await exerciseDownload("tex");
@@ -115,7 +118,6 @@ try {
   assert.match(xml,/<w:b\b[^>]*\/>[^]*?Backup/);
   assert(await hidden("feedback"));
   await click("back");
-  await page.click("#leave [value=leave]");
   await page.waitForSelector("#home");
   await page.reload();
   await page.waitForSelector("#original .title",{state:"attached"});
@@ -133,7 +135,7 @@ try {
   await page.reload();
   await title.waitFor();
   await click("download");
-  await click("pdf");
+  await click("print");
   await click("pdfSaved");
   assert.equal(await state("feedback_prompt_state"),"shown");
   await click("notNow");

@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#f7f7f4">
   <meta name="description" content="Format a Word document or a PDF as an IEEE conference paper. Edit directly on A4 pages and export your paper from this browser.">
   <title>Lipi · IEEE paper formatter</title>
   <link rel="icon" href="/lipi.svg">
@@ -18,50 +18,87 @@
     <div class="popup">
       <button id="tools" aria-expanded="false" aria-controls="toolList">IEEE formatter <i data-icon="down"></i></button>
       <div id="toolList" class="menu" hidden>
-        <div><strong>IEEE formatter</strong><i data-icon="check"></i></div>
+        <div><i data-icon="paper"></i><strong>IEEE formatter</strong><i data-icon="check"></i></div>
         <hr>
         <p>Coming soon</p>
-        <div>Research canvas</div>
-        <div>Literature comparison</div>
-        <div>Research verification</div>
-        <div>College workspaces</div>
+        <div><i data-icon="pen"></i>Research canvas</div>
+        <div><i data-icon="compare"></i>Literature comparison</div>
+        <div><i data-icon="verify"></i>Research verification</div>
+        <div><i data-icon="college"></i>College workspaces</div>
       </div>
     </div>
-    <button id="help"><i data-icon="help"></i>How it works</button>
+    <nav aria-label="Formatter">
+      <a id="recentJump" href="#recent"><i data-icon="clock"></i>Recently opened</a>
+      <button id="help"><i data-icon="help"></i>How it works</button>
+    </nav>
   </header>
 
   <main id="home">
-    <section class="welcome" aria-labelledby="title">
-      <h1 id="title">Your paper, <br>in <span>IEEE format.</span></h1>
-      <p class="intro">Format your draft and edit it directly on two-column A4 pages.</p>
-      <div id="drop">
-        <input id="file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
-        <button class="primary" id="choose"><i data-icon="upload"></i>Choose file</button>
-        <p>or drop a PDF or DOCX up to 32 MB</p>
-      </div>
-      <p id="error" role="alert" hidden></p>
-      <div class="settings">
-        <div id="aiToggle"></div>
-        <button id="aiHelp" aria-label="About AI formatting" title="About AI formatting"><i data-icon="info"></i></button>
-      </div>
-      <p class="privacy" hidden><i data-icon="lock"></i><span id="privacyText"></span></p>
-      <button id="mobileSample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
-    </section>
-    <aside class="desk" aria-label="An unformatted single-column draft becomes a two-column IEEE paper with numbered sections and references">
-      <div class="art" aria-hidden="true">
-        <div class="paperStack">
-          <div id="original"></div>
-          <div id="example"></div>
+    <section id="start" aria-labelledby="title">
+      <div class="welcome">
+        <h1 id="title">Format your<br>paper for IEEE.</h1>
+        <p class="intro">Edit your two-column A4 conference paper and download PDF, Word or LaTeX.</p>
+        <div id="drop">
+          <input id="file" type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+          <button class="primary" id="choose"><i data-icon="upload"></i>Choose file</button>
+          <button id="sample" class="sample"><i data-icon="sample"></i>Try sample</button>
+          <button id="mobileSample" class="sample"><i data-icon="sample"></i>Try sample</button>
+          <p>or drop a PDF or DOCX here, up to 32 MB</p>
         </div>
+        <p id="error" role="alert" hidden></p>
+        <div class="settings">
+          <div id="aiToggle"></div>
+          <button id="aiHelp" aria-label="About AI formatting" title="About AI formatting"><i data-icon="info"></i></button>
+        </div>
+        <p class="demoPrivacy"><i data-icon="lock"></i>Formatted in your browser. Nothing is uploaded.</p>
+        <p class="privacy" hidden><span id="privacyText"></span></p>
       </div>
-      <div class="demoControls">
-        <span class="demoLabel" aria-hidden="true"><span>Original draft</span><span>IEEE format</span></span>
-        <button type="button" id="pauseDemo" aria-label="Pause example" title="Pause example">Ⅱ</button>
+      <aside class="desk" aria-label="Compare the original draft and formatted IEEE conference paper">
+        <div class="art">
+          <div id="original" class="proof">
+            <div class="sheet" aria-hidden="true" inert></div>
+            <button class="inspect" data-proof="original" aria-label="Enlarge original draft"><i data-icon="expand"></i></button>
+          </div>
+          <div id="example" class="proof">
+            <div class="sheet" aria-hidden="true" inert></div>
+            <button class="inspect" data-proof="example" aria-label="Enlarge IEEE paper"><i data-icon="expand"></i></button>
+          </div>
+        </div>
+        <div class="demoControls">
+          <button class="stage" data-view="original">Original draft</button>
+          <button type="button" id="pauseDemo" aria-label="Pause example" title="Pause example"><i data-icon="pause"></i><i data-icon="play" hidden></i></button>
+          <button class="stage" data-view="example">IEEE format</button>
+        </div>
+      </aside>
+    </section>
+    <section id="recent" aria-labelledby="recentTitle" tabindex="-1">
+      <header>
+        <h2 id="recentTitle">Recently opened</h2>
+        <button id="clearRecent" hidden><i data-icon="trash"></i>Clear history</button>
+      </header>
+      <div id="recentEmpty">
+        <i data-icon="stack"></i>
+        <p>Your last 10 papers will appear here for 30 days in this browser.</p>
       </div>
-      <p class="demoPrivacy"><i data-icon="lock"></i>Formatted in your browser. Nothing is uploaded.</p>
-      <button id="sample" class="sample">Try a sample paper <i data-icon="arrow"></i></button>
-    </aside>
+      <ul id="recentList" aria-labelledby="recentTitle"></ul>
+      <p id="historyNote" hidden>Saved in this browser for 30 days. Remove your papers before leaving a shared device.</p>
+      <p id="historyStatus" role="status"></p>
+    </section>
   </main>
+  <dialog id="proofDialog" aria-label="Sample comparison">
+    <form method="dialog">
+      <button type="button" data-view="original">Original draft</button>
+      <button type="button" data-view="example">IEEE format</button>
+      <button id="proofClose" aria-label="Close preview"><i data-icon="close"></i></button>
+    </form>
+    <div id="proofScroll"><div id="detail"></div></div>
+    <button id="editSample" class="primary"><i data-icon="pen"></i>Edit sample paper</button>
+  </dialog>
+  <dialog id="forget" aria-labelledby="forgetTitle">
+    <div class="dialogTitle"><i data-icon="trash"></i><h2 id="forgetTitle">Remove paper?</h2></div>
+    <p id="forgetNote"></p>
+    <form method="dialog"><button value="cancel" autofocus>Cancel</button><span id="confirmRemove"></span></form>
+  </dialog>
 
   <main id="busy" hidden>
     <div id="dotLoader" aria-hidden="true"></div>
@@ -73,7 +110,7 @@
 
   <main id="workspace" hidden>
     <header id="toolbar" aria-label="Paper tools">
-      <button id="back" title="Open another paper" aria-label="Open another paper"><i data-icon="back"></i></button>
+      <button id="back" title="Back to papers" aria-label="Back to papers"><i data-icon="back"></i></button>
       <img src="/mark.svg" alt="Lipi" width="55" height="34">
       <div class="divider"></div>
       <div id="filename"></div>
@@ -83,9 +120,9 @@
         <button id="redo" aria-label="Redo" title="Redo" disabled><i data-icon="redo"></i></button>
         <select id="style" aria-label="Text style" title="Text style" disabled></select>
         <div class="markTools" role="group" aria-label="Text formatting">
-          <button id="bold" type="button" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
-          <button id="italic" type="button" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
-          <button id="underline" type="button" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+          <button id="bold" type="button" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed="false"><i data-icon="bold"></i></button>
+          <button id="italic" type="button" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed="false"><i data-icon="italic"></i></button>
+          <button id="underline" type="button" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><i data-icon="underline"></i></button>
         </div>
         <div class="insertTools" role="group" aria-label="Insert">
           <button id="addImage" aria-label="Insert image" title="Insert image"><i data-icon="image"></i><span>Image</span></button>
@@ -101,9 +138,11 @@
       <div class="popup">
         <button class="primary" id="download" aria-label="Download" aria-expanded="false" aria-controls="downloads"><i data-icon="download"></i><i id="exportLoader" hidden aria-hidden="true"></i><span>Download</span><i data-icon="down"></i></button>
         <div id="downloads" class="menu" hidden>
-          <button id="word">Word document <span>.docx</span></button>
-          <button id="pdf">Print or save PDF <span>.pdf</span></button>
-          <button id="tex">LaTeX source <span>.zip</span></button>
+          <button id="pdf"><i data-icon="pdf"></i>Download PDF <span>.pdf</span></button>
+          <button id="word"><i data-icon="word"></i>Word document <span>.docx</span></button>
+          <button id="tex"><i data-icon="code"></i>LaTeX source <span>.zip</span></button>
+          <hr>
+          <button id="print"><i data-icon="print"></i>Print</button>
         </div>
       </div>
     </header>
@@ -120,22 +159,22 @@
       <button id="smaller" title="Decrease width" aria-label="Decrease image width"><i data-icon="minus"></i></button>
       <label><input id="imageWidth" type="number" step="0.1" aria-label="Image width in millimetres"> mm</label>
       <button id="larger" title="Increase width" aria-label="Increase image width"><i data-icon="plus"></i></button>
-      <button id="fitImage" title="Fit to column">Fit</button>
+      <button id="fitImage" title="Fit to column"><i data-icon="fit"></i>Fit</button>
       <button id="clearImage" aria-label="Remove image" title="Remove image"><i data-icon="trash"></i></button>
     </div>
     <div id="tableBar" class="objectBar" role="group" aria-label="Table tools" hidden>
-      <button data-edit="rowBelow" title="Add row below"><i data-icon="plus"></i>Row</button>
-      <button data-edit="colRight" title="Add column to the right"><i data-icon="plus"></i>Column</button>
+      <button data-edit="rowBelow" title="Add row below"><i data-icon="row"></i>Row</button>
+      <button data-edit="colRight" title="Add column to the right"><i data-icon="column"></i>Column</button>
       <button id="tableOptions" aria-controls="tableMenu" aria-label="More table options" aria-expanded="false" title="More table options"><i data-icon="more"></i></button>
       <div id="tableMenu" class="menu" hidden>
-        <button data-edit="rowAbove">Insert row above</button>
-        <button data-edit="rowBelow">Insert row below</button>
-        <button data-edit="colLeft">Insert column left</button>
-        <button data-edit="colRight">Insert column right</button>
+        <button data-edit="rowAbove"><i data-icon="row"></i>Insert row above</button>
+        <button data-edit="rowBelow"><i data-icon="row"></i>Insert row below</button>
+        <button data-edit="colLeft"><i data-icon="column"></i>Insert column left</button>
+        <button data-edit="colRight"><i data-icon="column"></i>Insert column right</button>
         <hr>
-        <button data-edit="deleteRow">Delete row</button>
-        <button data-edit="deleteCol">Delete column</button>
-        <button data-edit="deleteTable">Delete table</button>
+        <button data-edit="deleteRow"><i data-icon="deleteRow"></i>Delete row</button>
+        <button data-edit="deleteCol"><i data-icon="deleteCol"></i>Delete column</button>
+        <button data-edit="deleteTable"><i data-icon="trash"></i>Delete table</button>
       </div>
     </div>
     <div id="editor">
@@ -157,11 +196,11 @@
     <h2 id="reviewTitle">Did Lipi save you time?</h2>
     <form id="review">
       <fieldset id="stars" aria-label="Rate Lipi out of five">
-        <label><input type="radio" name="rating" value="1" aria-label="1 star" required><span aria-hidden="true">★</span></label>
-        <label><input type="radio" name="rating" value="2" aria-label="2 stars"><span aria-hidden="true">★</span></label>
-        <label><input type="radio" name="rating" value="3" aria-label="3 stars"><span aria-hidden="true">★</span></label>
-        <label><input type="radio" name="rating" value="4" aria-label="4 stars"><span aria-hidden="true">★</span></label>
-        <label><input type="radio" name="rating" value="5" aria-label="5 stars"><span aria-hidden="true">★</span></label>
+        <label><input type="radio" name="rating" value="1" aria-label="1 star" required><i data-icon="star"></i></label>
+        <label><input type="radio" name="rating" value="2" aria-label="2 stars"><i data-icon="star"></i></label>
+        <label><input type="radio" name="rating" value="3" aria-label="3 stars"><i data-icon="star"></i></label>
+        <label><input type="radio" name="rating" value="4" aria-label="4 stars"><i data-icon="star"></i></label>
+        <label><input type="radio" name="rating" value="5" aria-label="5 stars"><i data-icon="star"></i></label>
       </fieldset>
       <input id="feedbackText" placeholder="Anything we should fix?" aria-label="Anything we should fix?" autocomplete="off" maxlength="240">
       <p>Opens a public GitHub draft. Leave out paper details.</p>
@@ -172,7 +211,7 @@
 
   <dialog id="tableDialog" class="insertDialog" aria-labelledby="tableTitle">
     <form id="tableForm">
-      <h2 id="tableTitle">Insert table</h2>
+      <div class="dialogTitle"><i data-icon="table"></i><h2 id="tableTitle">Insert table</h2></div>
       <div id="tablePicker" aria-hidden="true"></div>
       <div class="dimensions">
         <label>Columns<input id="tableCols" type="number" min="1" max="12" required value="3"></label>
@@ -183,18 +222,18 @@
   </dialog>
   <dialog id="equationDialog" class="insertDialog" aria-labelledby="equationTitle">
     <form id="equationForm">
-      <h2 id="equationTitle">Insert equation</h2>
+      <div class="dialogTitle"><i data-icon="equation"></i><h2 id="equationTitle">Insert equation</h2></div>
       <div id="mathPreview" aria-live="polite"></div>
       <div id="mathTools" role="group" aria-label="Equation templates"></div>
       <label for="mathSource">Equation</label>
       <input id="mathSource" placeholder="E = mc^2" maxlength="512" spellcheck="false" autocomplete="off" required aria-describedby="mathNote">
       <p id="mathNote">Type a formula or use the symbols above.</p>
-      <div class="dialogActions"><button id="removeEquation" type="button" hidden>Delete</button><button type="button" data-dismiss>Cancel</button><span id="mathSubmit"></span></div>
+      <div class="dialogActions"><button id="removeEquation" type="button" hidden><i data-icon="trash"></i>Delete</button><button type="button" data-dismiss>Cancel</button><span id="mathSubmit"></span></div>
     </form>
   </dialog>
   <dialog id="about" aria-labelledby="aboutTitle">
     <form method="dialog"><button aria-label="Close"><i data-icon="close"></i></button></form>
-    <h2 id="aboutTitle">How it works</h2>
+    <div class="dialogTitle"><i data-icon="help"></i><h2 id="aboutTitle">How it works</h2></div>
     <section id="guide">
       <div id="loupe" aria-hidden="true"></div>
       <h3>1. Choose your draft</h3>
@@ -202,8 +241,9 @@
       <h3>2. Edit on the page</h3>
       <p>Click to type, drag the corners of a picture to resize it, or insert a table or equation from the toolbar. Click a cell for row and column controls. Double-click a formula to edit it.</p>
       <h3>3. Save a copy</h3>
-      <p>Download Word or LaTeX, or choose Save as PDF in the print window. Use A4, 100% scale and no headers or footers. Reload this tab to recover a recent draft. Download a copy before closing the tab or opening another paper.</p>
-      <p>Use the back arrow to clear your draft on a shared device. Large drafts can remain in browser storage until your next visit after 24 hours.</p>
+      <p>Download a PDF, Word document or LaTeX source. Use Print for a paper copy.</p>
+      <h3>4. Come back to your work</h3>
+      <p>Recently opened keeps up to 10 editable papers in this browser for 30 days. Download a permanent copy before clearing browser data. On a shared device, remove your papers from the list when you finish.</p>
     </section>
     <section id="aiInfo">
       <h3>AI formatting</h3>
@@ -212,16 +252,16 @@
     </section>
   </dialog>
   <dialog id="sharing" aria-labelledby="sharingTitle" aria-describedby="sharingInfo">
-    <h2 id="sharingTitle">Check these excerpts online?</h2>
+    <div class="dialogTitle"><i data-icon="lock"></i><h2 id="sharingTitle">Check these excerpts online?</h2></div>
     <p id="sharingInfo">Online AI will receive the text below for this paper. Usage may count against your plan. Keep private to format entirely in your browser.</p>
     <ul id="candidates" tabindex="0" aria-label="Excerpts to share"></ul>
     <label id="imageChoice" hidden><input type="checkbox" id="includeCrops"> Also share the pictured excerpts</label>
     <form method="dialog"><button value="private" autofocus>Keep private</button><button class="primary" value="share">Share excerpts</button></form>
   </dialog>
   <dialog id="leave" aria-labelledby="leaveTitle">
-    <h2 id="leaveTitle">Open another paper?</h2>
-    <p>Your edits will be cleared. Download a copy first if you want to keep them.</p>
-    <form method="dialog"><button value="stay">Keep editing</button><button class="primary" value="leave">Open another</button></form>
+    <div class="dialogTitle"><i data-icon="back"></i><h2 id="leaveTitle">Leave without saving?</h2></div>
+    <p>This browser couldn’t save the latest changes. Download a copy first to keep them.</p>
+    <form method="dialog"><button value="stay">Keep editing</button><button class="primary" value="leave">Leave anyway</button></form>
   </dialog>
   <noscript>Enable JavaScript to format your paper in this browser.</noscript>
   <script type="module" src="./main.js"></script>

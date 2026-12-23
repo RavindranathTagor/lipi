@@ -1,0 +1,110 @@
+/* Lipi controls. File and insertion symbols use the same ink in the toolbar,
+   menu, sheet picker and library. The print layout has its own stylesheet. */
+:root {
+  --pdf-ink:#b43224;
+  --word-ink:#2457a2;
+  --math-ink:#604487;
+  --ui-soft:#f1f2f2;
+  --ui-edge:#dbdddf;
+  --menu-elevation:0 2px 4px var(--soft-shadow),0 12px 32px var(--shade);
+  --ui-radius:8px;
+}
+@media screen {
+  [data-icon] { pointer-events:none; }
+  #mast nav i, #toolbar button i:not([data-icon=down]):not(#exportLoader) { width:19px; height:19px; }
+  #mast nav a, #mast nav button { gap:8px; }
+  #drop button i, #editSample i, #toolbar .insertTools button i { width:20px; height:20px; }
+  #drop .sample i, #recentEmpty i { color:var(--action); }
+  .demoPrivacy i { width:16px; height:16px; }
+  #clearRecent i { width:16px; height:16px; }
+  #recent:focus-visible { outline:2px solid var(--action); outline-offset:5px; }
+  #recentList .openPaper:hover { background:transparent; }
+  #recentList li:hover .paperName strong { color:var(--action); }
+  #recentList .removePaper:hover { color:var(--accent); background:var(--tint); }
+  #recentList .removePaper { width:38px; height:38px; }
+  #clearRecent:hover { color:var(--accent); }
+
+  #workspace #toolbar { border-color:var(--ui-edge); box-shadow:0 1px 2px var(--soft-shadow); }
+  #toolbar #filename { font-weight:600; letter-spacing:-.01em; }
+  #toolbar .controls button, #toolbar .controls select { border-radius:6px; }
+  #toolbar .controls button:not(:disabled):hover, #toolbar #back:hover { background:var(--ui-soft); color:var(--ink); }
+  #toolbar .controls .markTools button[aria-pressed=true], #toolbar .controls button[aria-expanded=true] {
+    background:var(--mark); color:var(--action);
+  }
+  #toolbar .controls .markTools i { width:17px; height:17px; }
+  #toolbar .controls button:disabled { color:var(--disabled); background:transparent; cursor:not-allowed; }
+  #toolbar .insertTools { border-color:var(--ui-edge); }
+  #toolbar #zoom, #toolbar #style {
+    appearance:none; padding-inline:8px 24px; font-weight:500; text-overflow:ellipsis;
+    background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6.5 9.25 5.5 5.5 5.5-5.5' stroke='%23454b55' fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 5px center / 16px 16px;
+    box-shadow:inset 0 0 0 1px var(--ui-edge);
+  }
+  #toolbar select:is(#zoom,#style):enabled:hover { background-color:var(--ui-soft); }
+  #toolbar #download { border-radius:var(--ui-radius); }
+  #toolbar .menu, #mast .menu, #tableMenu, .objectBar {
+    box-shadow:var(--menu-elevation); border:0; border-radius:12px;
+  }
+  #toolList div { justify-content:flex-start; gap:12px; }
+  #toolList div:first-child i:last-child { margin-left:auto; }
+  #toolList p { padding-top:4px; font-size:12px; }
+  #toolList div:not(:first-child) { padding-block:8px; color:var(--muted); }
+  #downloads { width:270px; max-width:90vi; padding:8px; }
+  #downloads button { min-height:44px; gap:12px; font-weight:500; }
+  #downloads button span { font-size:13px; font-weight:400; }
+  #toolbar #downloads button i { width:23px; height:23px; }
+  #downloads #pdf i, .sourceType [data-icon=pdf] { color:var(--pdf-ink); }
+  #downloads #word i, .sourceType [data-icon=word], [data-icon=table] { color:var(--word-ink); }
+  #downloads #tex i, [data-icon=image] { color:var(--action); }
+  [data-icon=equation] { color:var(--math-ink); }
+  #downloads button:hover, #tableMenu button:hover { background-color:var(--ui-soft); }
+  #workspace footer { border-color:var(--ui-edge); }
+
+  .objectBar { padding:4px; }
+  .objectBar i[data-icon] { width:18px; height:18px; }
+  .objectBar [data-edit^=row] i, .objectBar [data-edit^=col] i { color:var(--word-ink); }
+  .objectBar [data-edit=rowAbove] i { transform:scaleY(-1); }
+  .objectBar [data-edit=colLeft] i { transform:scaleX(-1); }
+  #clearImage i, #tableMenu [data-edit^=delete] i, #forget .dialogTitle i { color:var(--pdf-ink); }
+  #tableMenu { width:198px; }
+  #tableMenu button { min-height:36px; gap:12px; font-weight:500; }
+  #tableMenu hr { margin-block:4px; }
+  .dialogTitle { display:flex; align-items:center; gap:12px; }
+  .dialogTitle i { width:24px; height:24px; }
+  dialog .dialogTitle h2 { font:600 21px/1.35 var(--ui); margin:0; letter-spacing:-.025em; }
+  .insertDialog .dialogTitle, #forget .dialogTitle { margin-bottom:16px; }
+  .insertDialog .dialogActions { align-items:stretch; }
+  .dialogActions button { min-height:38px; }
+  #mathTools button { border-radius:6px; }
+  #mathTools button:hover { background:var(--ui-soft); }
+  #mathPreview { background:var(--sheet); }
+  #stars label { display:grid; place-items:center; }
+  #stars i { width:28px; height:28px; }
+  #stars label:is(:has(:checked),:has(~ label :checked)) path { fill:currentColor; }
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  #drop i, #download i, [aria-controls] i[data-icon=down] { transition:transform .18s ease-out; }
+  #choose:hover i { transform:translateY(-2px); }
+  #download:hover [data-icon=download] { transform:translateY(2px); }
+  [aria-expanded=true] i[data-icon=down] { transform:rotate(180deg); }
+}
+@media (hover:hover) {
+  #stars:hover label path { fill:none; }
+  #stars:hover label:is(:hover,:has(~ label:hover)) path { fill:currentColor; }
+}
+@media screen and (max-width:760px) {
+  #toolbar #zoom, #toolbar #style {
+    padding-inline:4px 16px; background-position:right 2px center; background-size:14px;
+  }
+  #toolbar .controls .markTools { padding:0; }
+  #toolbar #zoom { font-variant-numeric:tabular-nums; }
+  #toolbar .controls .insertTools i { width:18px; height:18px; }
+  #mast nav a, #mast nav button { gap:0; }
+}
+@media screen and (max-width:420px) {
+  #clearRecent i, #removeEquation i { display:none; }
+  .dialogActions { gap:4px; }
+  .dialogActions button { padding-inline:8px; }
+  .objectBar button { padding-inline:4px; }
+  .insertDialog { padding:16px; }
+  #toolbar #zoom, #toolbar #style { padding-left:4px; }
+}

@@ -1,28 +1,79 @@
 import { labelBlocks } from "./export.js";
 
-// Original demonstration, generated locally so the example works offline.
+// Both the figure and the table are evaluations of the example's model.
+const envelope = x => Math.exp(-0.28 * x ** 2);
+const displacement = (x,t) => envelope(x) * Math.cos(5*x-t);
+
 function wave() {
   const canvas = document.createElement("canvas");
-  canvas.width = 1000;
-  canvas.height = 650;
+  canvas.width = 1600;
+  canvas.height = 960;
   const ctx = canvas.getContext("2d");
+  ctx.scale(1.6,1.6);
+  const left = 58, right = 942, axis = 465;
+  const xPosition = x => left+(x+4)*(right-left)/8;
+  const early = "#135d64", late = "#b44320", ink = "#1a2023";
+  ctx.fillStyle = "white";
+  ctx.fillRect(0,0,1000,600);
   ctx.lineJoin = "round";
-  for (let i = 0; i <= 36; i++) {
-    const z = (i - 18) / 9;
+  ctx.lineWidth = 1.7;
+  ctx.strokeStyle = "#ced4d4";
+  ctx.setLineDash([6,6]);
+  for (let x = -4; x <= 4; x++) {
     ctx.beginPath();
-    for (let j = 0; j <= 240; j++) {
-      const x = (j - 120) / 28;
-      const y = Math.cos(5 * x - z) * Math.exp(-0.28 * x ** 2 - z ** 2 * .45);
-      ctx.lineTo(52 + j * 3.38 + i * 2.45, 210 + i * 8 - 226 * y);
-    }
-    ctx.lineWidth = 3.7;
-    ctx.strokeStyle = i < 18 ? "#164a50" : "#c8502d";
+    ctx.moveTo(xPosition(x),120);
+    ctx.lineTo(xPosition(x),axis);
     ctx.stroke();
   }
-  ctx.fillStyle = "#232323"; ctx.font = "30px Times New Roman";
-  for (const [x, t] of [[50,"−4"], [265,"−2"], [500,"0"], [722,"2"], [922,"4"]]) ctx.fillText(t, x, 540);
-  ctx.fillText("Normalized position", 373, 600);
-  return {role:"figure", src:canvas.toDataURL(), width:1000, height:650, text:""};
+  ctx.setLineDash([]);
+  // Draw in temporal order. The lower edge of each trace masks earlier
+  // ones so the projection stays legible even at single-column size.
+  for (let i = 0; i <= 24; i++) {
+    const t = (i-12)/6;
+    const trace = new Path2D();
+    for (let j = 0; j <= 480; j++) {
+      const x = (j - 240) / 60;
+      trace.lineTo(xPosition(x),168+i*6.5-123*displacement(x,t));
+    }
+    const below = new Path2D(trace);
+    below.lineTo(right,axis);
+    below.lineTo(left,axis);
+    ctx.fillStyle = "white";
+    ctx.fill(below);
+    ctx.strokeStyle = t < 0 ? early : late;
+    ctx.lineWidth = i === 24 ? 4.6 : 3.6;
+    ctx.stroke(trace);
+  }
+  ctx.textAlign = "center";
+  ctx.font = "33px 'Times New Roman'";
+  ctx.fillStyle = ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(left,axis); ctx.lineTo(right,axis);
+  for (let x = -4; x <= 4; x++) {
+    ctx.moveTo(xPosition(x),axis);
+    ctx.lineTo(xPosition(x),axis+12);
+    if (x%2===0) ctx.fillText(String(x).replace("-","−"),xPosition(x),axis+49);
+  }
+  ctx.stroke();
+  ctx.fillText("Normalized position, x",500,571);
+  ctx.textAlign = "left";
+  for (const [start,color,range] of [[58,early,"t < 0"],[799,late,"t ≥ 0"]]) {
+    ctx.fillStyle = color;
+    ctx.fillRect(start,57,50,6);
+    ctx.fillStyle = ink;
+    ctx.fillText(range,start+64,70);
+  }
+  return {role:"figure",src:canvas.toDataURL(),width:canvas.width,height:canvas.height,text:""};
+}
+
+function waveTable() {
+  const value = (n,places) => n.toFixed(places).replace("-","−");
+  const samples = [-2,-1,0,1,2].map(t => {
+    const x = t/5;
+    return [value(t,0),value(x,1),value(envelope(x),3),value(displacement(0,t),3)];
+  });
+  return {role:"table",text:"",userTable:true,cells:[["Time t","Crest x","G(x)","u(0, t)"],...samples]};
 }
 
 export function samplePaper() {
@@ -35,54 +86,35 @@ export function samplePaper() {
     ["title", "Visualizing the Motion of a Wave Packet"],
     ["author", "Anika Rao and Ellis Hart"],
     ["affiliation", "Department of Applied Physics"],
-    ["abstract", "This paper illustrates how the shape of a traveling wave changes with its envelope. We use a short numerical example to distinguish the motion of the carrier from that of the pulse. Successive traces reveal both changes in phase and the local amplitude."],
-    ["keywords", "wave packets, visualization, phase velocity"],
+    ["abstract", "How far does a pulse travel when one of its crests moves? We examine a cosine carrier under a fixed Gaussian envelope. Over four units of normalized time, one carrier crest travels 0.8 units to the right while the envelope remains centered at the origin. A sequence of traces shows how to distinguish these two motions."],
+    ["keywords", "wave packets, Gaussian envelope, phase velocity"],
     ["heading", "Introduction"],
     ["paragraph", "Waves carry information through space. A single sinusoid is useful for studying a frequency [1], but a localized signal offers a better picture of how a disturbance moves [2]. We represent that signal as a set of oscillations within a smooth envelope."],
-    ["paragraph", "Consider a pulse centered at the origin. The displacement is greatest near the center, while the edges approach zero. At each step we record the displacement along the same horizontal axis. The resulting family of curves can be read as a sequence in time."],
+    ["paragraph", "A natural way to track a pulse is to mark a crest in one frame and look for it in the next. This procedure measures the motion of a constant phase. It does not, by itself, tell us whether the region containing the oscillations has moved."],
+    ["paragraph", "We isolate the distinction by holding the envelope fixed while varying the phase. The resulting example has a known displacement at every point, so the path read from the plot can be compared with a direct calculation."],
     ["heading", "Method"],
-    ["paragraph", "We sample the signal on a regular grid and apply a Gaussian envelope. The phase is advanced in equal steps. The sampling interval is held constant, so the visible distance between successive peaks is comparable throughout the plot."],
-    ["subheading", "Sampling the carrier"],
-    ["paragraph", "For each value of the phase, we evaluate the cosine at every grid point. The choice of a narrow envelope limits the number of peaks visible at either edge of the signal. We retain the same scale for all traces."],
-    ["subheading", "Separating the traces"],
-    ["paragraph", "A small vertical offset separates neighboring curves. This translation affects only their placement on the page. Color distinguishes the two halves of the sequence in Fig. 1."],
+    ["paragraph", "Let x and t denote dimensionless position and time. We choose a Gaussian envelope G(x) = exp(−0.28x²) with a maximum value of one at the origin. The displacement is"],
+    {role:"equation",text:"u(x,t)=G(x)cos(5x−t)",autoNumber:true},
+    ["paragraph", "The carrier completes one cycle in a distance of 2π/5. Its central crest satisfies 5x − t = 0 and therefore advances at a constant speed of one fifth of a position unit per unit of time."],
+    ["subheading", "Sampling the Carrier"],
+    ["paragraph", "We divide the interval from −4 to 4 into 480 equal steps. Each carrier cycle spans about 75 sample intervals. At both boundaries the envelope falls to about 1.1% of its value at the center, leaving the outer oscillations barely visible."],
+    ["paragraph", "Between successive traces the crest travels two grid intervals. We can therefore follow the same phase at each step without interpolating between samples."],
+    ["subheading", "Separating the Traces"],
+    ["paragraph", "We evaluate 25 traces at equal intervals from t = −2 to t = 2. A vertical offset separates consecutive traces in Fig. 1. Each trace shares the same horizontal scale. The offset serves only to separate the curves and is excluded from the calculations in Table I."],
     ["heading", "Observations"],
     wave(),
-    ["caption", "Fig. 1. Successive samples of the modulated wave."],
-    ["paragraph", "Peak positions move smoothly from one trace to the next. The strongest oscillations lie near the middle of the packet. Away from that region, changes in phase produce only small changes in displacement."],
-    ["paragraph", "Comparing the traces at the beginning and end of the sequence shows why amplitude alone does not describe a traveling pulse. Shifting a crest relative to the envelope changes the visible profile even when the width remains fixed."],
+    ["caption", "Fig. 1. Wave profiles from earliest (back) to latest (front). The change in color marks the instant the carrier crest crosses the origin."],
+    ["paragraph", "Table I compares two locations. The middle columns follow the carrier crest at x = t/5. The last column gives the displacement at the fixed origin."],
+    ["caption","TABLE I. Values Along the Carrier Crest and at the Origin"],
+    waveTable(),
+    ["paragraph", "At t = 0, the crest and the envelope maximum coincide. At t = 2, the crest has moved to x = 0.4, where the envelope still exceeds 95% of its peak value. Meanwhile, the displacement at the origin has changed sign. A sensor at the origin gives the same reading at t = −2 and t = 2. These two readings alone cannot reveal the direction of travel."],
     ["heading", "Conclusion"],
-    ["paragraph", "A sequence of displaced curves provides a compact view of phase and amplitude. The plot makes the motion of individual crests visible while preserving a common coordinate system for the full signal."],
+    ["paragraph", "The moving crest and the stationary envelope give different answers to the same tracking question. A measurement of pulse motion must specify which feature of the waveform is being followed."],
     ["heading", "Acknowledgment"],
-    ["paragraph", "This fictional manuscript demonstrates the editing and export features of Lipi. Its illustration is generated from a mathematical function."],
+    ["paragraph", "This sample uses fictional authors. The plot and table are calculated from the stated model."],
     ["heading","References"],
     book("A. P. French","Vibrations and Waves","CRC Press, 1971"),
     book("D. Fleisch and L. Kinnaman","A Student’s Guide to Waves","Cambridge University Press, 2015")
   ];
   return labelBlocks(rows.map((r,i) => ({id:"b" + i, ...(Array.isArray(r) ? {role:r[0], text:r[1]} : r)})));
-}
-
-export function drawExample(blocks) {
-  const sheet = document.getElementById("example");
-  const draft = document.getElementById("original");
-  const columns = document.createElement("div");
-  let bodyShown = false;
-  for (const {role, text, src} of blocks) {
-    // The two miniature pages use the same excerpt from the editable sample.
-    if (role === "heading") bodyShown = false;
-    if (role === "subheading" || role === "paragraph" && bodyShown) continue;
-    if (text === "Acknowledgment") { bodyShown = true; continue; }
-    if (role === "paragraph") bodyShown = true;
-    const el = document.createElement(src ? "img" : role === "heading" ? "h2" : "div");
-    el.className = role;
-    if (src) { el.src = src; el.alt = ""; }
-    else el.textContent = text;
-    const raw = el.cloneNode(true);
-    if (!src) raw.textContent = text.replace(/^([IVX]+\. |\[\d+\] |Abstract—|Keywords—)/,"");
-    draft.append(raw);
-    if (["title","author","affiliation"].includes(role)) sheet.append(el);
-    else columns.append(el);
-  }
-  columns.className = "miniColumns";
-  sheet.append(columns);
 }
